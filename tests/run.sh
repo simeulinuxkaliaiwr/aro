@@ -292,6 +292,26 @@ fi
 wait "$CF"
 alive
 
+# 4e3. a window that sizes itself below float_min_width gets a frame that fits
+# it, not a 240-wide one with a strip beside it (an SDL window at 200x200)
+config "border = 2" "header_height = 26"
+sleep 0.3
+client window 1 3 fixed 200 200 > "$T/small.out" 2>&1 &
+CF=$!
+if wait_for "$T/small.out" "1 windows open"; then
+	sleep 0.6
+	read -r sw sh sx < <(ctl -j windows | grep -o '"x":-\?[0-9]*,"y":-\?[0-9]*,"width":[0-9]*,"height":[0-9]*' \
+		| head -n 1 | sed -E 's/"x":(-?[0-9]*),"y":-?[0-9]*,"width":([0-9]*),"height":([0-9]*)/\2 \3 \1/')
+	ow=$(ctl -j outputs | grep -o '"width":[0-9]*' | head -n 1 | cut -d: -f2)
+	[ "$sw $sh" = "204 230" ] && ok "a small window's frame fits it" \
+		|| bad "a small window's frame fits it: ${sw}x$sh, the client is 200x200"
+	[ -n "$sx" ] && [ $((2 * sx + sw - ow)) -le 2 ] && [ $((2 * sx + sw - ow)) -ge -2 ] \
+		&& ok "a small window is centred" || bad "a small window is centred: width $sw at x $sx on $ow"
+fi
+wait "$CF"
+alive
+config
+
 # 4f. the scratchpad hides a window and brings it to whatever workspace is showing
 client window 2 5 > "$T/scratch.out" 2>&1 &
 CX=$!

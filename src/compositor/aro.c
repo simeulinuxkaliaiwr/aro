@@ -463,7 +463,8 @@ static ly_box float_box_for(struct aro_view *v, bool app_size)
 	int w = 0, h = 0;
 	if (app_size && v->impl->preferred_size)
 		v->impl->preferred_size(v, &w, &h);
-	if (w <= 0 || h <= 0) {
+	const bool ours = w <= 0 || h <= 0;
+	if (ours) {
 		w = (int)(u.w * th->float_scale);
 		h = (int)(u.h * th->float_scale);
 	}
@@ -479,9 +480,10 @@ static ly_box float_box_for(struct aro_view *v, bool app_size)
 		w = u.w - og * 2;
 	if (h > u.h - og * 2)
 		h = u.h - og * 2;
-	if (w < th->float_min_w)
+	/* the minimum is for sizes we pick; an app's own size is its call */
+	if (ours && w < th->float_min_w)
 		w = th->float_min_w;
-	if (h < th->float_min_h)
+	if (ours && h < th->float_min_h)
 		h = th->float_min_h;
 
 	return (ly_box){ u.x + (u.w - w) / 2, u.y + (u.h - h) / 2, w, h };
@@ -537,10 +539,8 @@ static void view_float_follow(struct aro_view *v)
 		w = u.w - og * 2;
 	if (h > u.h - og * 2)
 		h = u.h - og * 2;
-	if (w < th->float_min_w)
-		w = th->float_min_w;
-	if (h < th->float_min_h)
-		h = th->float_min_h;
+	/* no float_min_w here: a frame wider than what the app drew shows a
+	 * strip beside it, and a fixed-size app (SDL) can't be told to fill it */
 
 	if (w == v->fbox.w && h == v->fbox.h)
 		return;
@@ -1453,16 +1453,19 @@ static void grab_motion_resize(struct aro_server *s)
 		b.h += dy;
 	}
 
-	/* clamp to minimum float size */
-	if (b.w < s->cfg.theme.float_min_w) {
+	/* clamp to minimum float size; a window already smaller can't shrink,
+	 * but doesn't jump up to it either */
+	const int mw = s->grab_box.w < s->cfg.theme.float_min_w ? s->grab_box.w : s->cfg.theme.float_min_w;
+	const int mh = s->grab_box.h < s->cfg.theme.float_min_h ? s->grab_box.h : s->cfg.theme.float_min_h;
+	if (b.w < mw) {
 		if (s->grab_edges & WLR_EDGE_LEFT)
-			b.x = s->grab_box.x + s->grab_box.w - s->cfg.theme.float_min_w;
-		b.w = s->cfg.theme.float_min_w;
+			b.x = s->grab_box.x + s->grab_box.w - mw;
+		b.w = mw;
 	}
-	if (b.h < s->cfg.theme.float_min_h) {
+	if (b.h < mh) {
 		if (s->grab_edges & WLR_EDGE_TOP)
-			b.y = s->grab_box.y + s->grab_box.h - s->cfg.theme.float_min_h;
-		b.h = s->cfg.theme.float_min_h;
+			b.y = s->grab_box.y + s->grab_box.h - mh;
+		b.h = mh;
 	}
 
 	v->fbox = b;

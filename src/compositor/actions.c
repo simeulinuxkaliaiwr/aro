@@ -132,16 +132,19 @@ static void float_directional(struct aro_server *s, struct aro_view *f,
 		if (b.y < u.y)
 			b.y = u.y;
 	} else {
+		/* a window that sized itself smaller keeps its size as the floor */
+		const int mw = b.w < th->float_min_w ? b.w : th->float_min_w;
+		const int mh = b.h < th->float_min_h ? b.h : th->float_min_h;
 		b.w += dx;
 		b.h += dy;
-		if (b.w < th->float_min_w)
-			b.w = th->float_min_w;
-		if (b.h < th->float_min_h)
-			b.h = th->float_min_h;
+		if (b.w < mw)
+			b.w = mw;
+		if (b.h < mh)
+			b.h = mh;
 		if (b.x + b.w > u.x + u.w)
-			b.w = u.x + u.w - b.x > th->float_min_w ? u.x + u.w - b.x : b.w;
+			b.w = u.x + u.w - b.x > mw ? u.x + u.w - b.x : b.w;
 		if (b.y + b.h > u.y + u.h)
-			b.h = u.y + u.h - b.y > th->float_min_h ? u.y + u.h - b.y : b.h;
+			b.h = u.y + u.h - b.y > mh ? u.y + u.h - b.y : b.h;
 		/* we chose a size, so the client stops choosing it: the same
 		 * hand-over as dragging an edge */
 		f->float_follow = false;
