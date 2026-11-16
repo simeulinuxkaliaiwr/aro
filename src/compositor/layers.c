@@ -64,13 +64,34 @@ struct wlr_scene_tree *layer_home(struct aro_layer *l)
 	return layer_tree_for(l->server, l->layer_surface->current.layer);
 }
 
-/* blur behind a layer surface whose namespace blur_layers names */
+#ifdef ARO_EFFECTS
+struct surface_find {
+	struct wlr_surface *surface;
+	struct wlr_scene_buffer *found;
+};
+
+static void find_surface_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
+{
+	struct surface_find *f = data;
+	(void)sx; (void)sy;
+	if (f->found)
+		return;
+	struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(buffer);
+	if (ss && ss->surface == f->surface)
+		f->found = buffer;
+}
+#endif
+
+/* blur behind a layer surface whose namespace blur_layers names; for one that
+ * blur_layers_shaped names, only under the pixels it draws (alpha above 0), so
+ * a shell's rounded panels in a bigger transparent surface get rounded glass */
 static void layer_blur_update(struct aro_layer *l)
 {
 #ifdef ARO_EFFECTS
 	struct wlr_layer_surface_v1 *ls = l->layer_surface;
 	const struct aro_config *c = &l->server->cfg;
-	bool on = c->blur && ls->surface->mapped && layer_listed(l, c->blur_layers);
+	bool shaped = layer_listed(l, c->blur_layers_shaped);
+	bool on = c->blur && ls->surface->mapped && (shaped || layer_listed(l, c->blur_layers));
 	if (on && !l->blur) {
 		l->blur = wlr_scene_blur_create(l->scene->tree, 1, 1);
 		if (l->blur)
@@ -80,6 +101,10 @@ static void layer_blur_update(struct aro_layer *l)
 		return;
 	wlr_scene_node_set_enabled(&l->blur->node, on);
 	wlr_scene_blur_set_size(l->blur, ls->surface->current.width, ls->surface->current.height);
+	struct surface_find f = { .surface = ls->surface };
+	if (on && shaped)
+		wlr_scene_node_for_each_buffer(&l->scene->tree->node, find_surface_buffer, &f);
+	wlr_scene_blur_set_transparency_mask_source(l->blur, f.found);   /* NULL: the whole rectangle */
 #else
 	(void)l;
 #endif
