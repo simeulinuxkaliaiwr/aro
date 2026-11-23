@@ -139,21 +139,51 @@ static ly_box place_rect(struct wlr_scene_rect *r, ly_box want, ly_box vis)
 struct paint {
 	int radius;
 	float alpha;
+	bool header;          /* a header sits on the content's top edge: those corners stay square */
+	ly_box whole;         /* the biggest buffer, the window's own surface */
 };
+
+static ly_box buffer_box(struct wlr_scene_buffer *buffer, int sx, int sy)
+{
+	int w = buffer->dst_width, h = buffer->dst_height;
+	if ((w <= 0 || h <= 0) && buffer->buffer) {
+		w = buffer->buffer->width;
+		h = buffer->buffer->height;
+	}
+	return (ly_box){ sx, sy, w > 0 ? w : 0, h > 0 ? h : 0 };
+}
+
+static void find_whole(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
+{
+	struct paint *p = data;
+	ly_box b = buffer_box(buffer, sx, sy);
+	if ((long)b.w * b.h > (long)p->whole.w * p->whole.h)
+		p->whole = b;
+}
 
 static void paint_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
 {
-	(void)sx; (void)sy;
 	const struct paint *p = data;
 #ifdef ARO_EFFECTS
-	wlr_scene_buffer_set_corner_radius(buffer, p->radius);
+	/* round only the corners this buffer shares with the window: a subsurface in the
+	 * middle (a video, a GL area) stays square, and so does the top under a header */
+	ly_box b = buffer_box(buffer, sx, sy), w = p->whole;
+	const bool left = b.x <= w.x, right = b.x + b.w >= w.x + w.w;
+	const bool top = b.y <= w.y && !p->header, bottom = b.y + b.h >= w.y + w.h;
+	const int r = p->radius;
+	wlr_scene_buffer_set_corner_radii(buffer, corner_radii_new(top && left ? r : 0, top && right ? r : 0,
+	                                                           bottom && right ? r : 0, bottom && left ? r : 0));
+#else
+	(void)sx; (void)sy;
 #endif
 	wlr_scene_buffer_set_opacity(buffer, p->alpha);
 }
 
 static void paint_content(struct aro_view *v, float alpha)
 {
-	struct paint p = { v->fullscreen ? 0 : inner_radius(v), alpha };
+	struct paint p = { v->fullscreen ? 0 : inner_radius(v), alpha,
+	                   !v->fullscreen && frame_header(v) > 0, { 0 } };
+	wlr_scene_node_for_each_buffer(&v->content->node, find_whole, &p);
 	wlr_scene_node_for_each_buffer(&v->content->node, paint_buffer, &p);
 }
 
