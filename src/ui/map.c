@@ -37,7 +37,7 @@
 #define MAP_RADIUS 12           /* a card's corners, with SceneFX */
 #define MAP_DRAG 5              /* px a press must move to become a drag */
 #define MAP_EDGE 2              /* a card's frame, px */
-#define MAP_LABEL 22            /* room for a card's title under it */
+#define MAP_TAG_PAD 6           /* round a card's title, on its tag */
 
 static ly_box lerp_box(ly_box a, ly_box b, double t)
 {
@@ -213,8 +213,8 @@ static int elbow(ly_box a, ly_box b, double *x, double *y)
 		x[0] = sx; y[0] = acy; x[1] = mx; y[1] = acy; x[2] = mx; y[2] = bcy; x[3] = ex; y[3] = bcy;
 	} else {
 		/* one over the other: out of a's top or bottom, along, into b's; under a card is its title */
-		const double sy = bcy > acy ? a.y + a.h + MAP_LABEL + out : a.y - out;
-		const double ey = bcy > acy ? b.y - out : b.y + b.h + MAP_LABEL + out;
+		const double sy = bcy > acy ? a.y + a.h + out : a.y - out;
+		const double ey = bcy > acy ? b.y - out : b.y + b.h + out;
 		const double my = (sy + ey) / 2;
 		x[0] = acx; y[0] = sy; x[1] = acx; y[1] = my; x[2] = bcx; y[2] = my; x[3] = bcx; y[3] = ey;
 	}
@@ -351,7 +351,7 @@ static void teardown(struct aro_server *s)
 /* how far back the map stands for n windows: few get big cards, many small ones */
 static double zoom_for(int n)
 {
-	return n <= 1 ? 0.6 : n <= 2 ? 0.52 : n <= 4 ? 0.44 : n <= 8 ? 0.36 : n <= 16 ? 0.28 : 0.22;
+	return n <= 1 ? 0.66 : n <= 2 ? 0.58 : n <= 4 ? 0.5 : n <= 8 ? 0.4 : n <= 16 ? 0.3 : 0.24;
 }
 
 /* plane to map: the empty plane squeezed, then the windows fitted (the screen, with none) */
@@ -364,8 +364,7 @@ static void fit(struct aro_server *s)
 	for (int i = 0; i < m->n; i++, n++) {
 		const ly_box b = view_target(m->items[i].view);
 		lx[n] = b.x; hx[n] = b.x + b.w;
-		/* room for the title under the card, as the plane measures it at this zoom */
-		ly_[n] = b.y; hy[n] = b.y + b.h + (MAP_LABEL + 8) / zoom_for(m->n);
+		ly_[n] = b.y; hy[n] = b.y + b.h;
 	}
 	if (n == 0) {
 		lx[n] = u.x; hx[n] = u.x + u.w; ly_[n] = u.y; hy[n] = u.y + u.h;
@@ -382,7 +381,7 @@ static void fit(struct aro_server *s)
 		y1 = fmax(y1, squeeze(&m->sy, hy[i]));
 	}
 	const ly_box area = { u.x + (int)(u.w * MAP_MARGIN), u.y + (int)(u.h * MAP_MARGIN),
-	                      (int)(u.w * (1 - 2 * MAP_MARGIN)), (int)(u.h * (1 - 2 * MAP_MARGIN)) - MAP_LABEL };
+	                      (int)(u.w * (1 - 2 * MAP_MARGIN)), (int)(u.h * (1 - 2 * MAP_MARGIN)) };
 	const double k = fmin(fmin(area.w / (x1 - x0), area.h / (y1 - y0)), zoom_for(m->n));
 	m->k = k;
 	m->x0 = x0;
@@ -430,6 +429,15 @@ static bool build(struct aro_server *s, struct aro_output *o)
 		if (it->edge)
 			wlr_scene_rect_set_corner_radius(it->edge, MAP_RADIUS);
 #endif
+		/* the title sits on a tag inside the card's foot: neighbours never cover it */
+		ui_color((ground(&s->cfg.theme) & 0xffffff00) | 0xd8, col);
+		it->tag = wlr_scene_rect_create(it->tree, 1, 1, col);
+		if (it->tag)
+			wlr_scene_node_set_enabled(&it->tag->node, false);
+#ifdef ARO_EFFECTS
+		if (it->tag)
+			wlr_scene_rect_set_corner_radius(it->tag, 6);
+#endif
 		if (qtext_init(&it->label, it->tree, s->cfg.theme.font_small)) {
 			qtext_show(&it->label, false);
 		}
@@ -449,8 +457,9 @@ static bool build(struct aro_server *s, struct aro_output *o)
 	/* each title as wide as its card */
 	for (int i = 0; i < m->n; i++) {
 		const char *t = view_title(m->items[i].view), *app = view_app_id(m->items[i].view);
-		qtext_set(&m->items[i].label, t && *t ? t : app ? app : "", s->cfg.theme.dim, o->scale,
-		          m->items[i].at.w > 40 ? m->items[i].at.w : 40);
+		const int room = m->items[i].at.w - 4 * MAP_TAG_PAD;
+		qtext_set(&m->items[i].label, t && *t ? t : app ? app : "", s->cfg.theme.ink, o->scale,
+		          room > 30 ? room : 30);
 	}
 	draw_art(s);
 	return true;
@@ -498,8 +507,11 @@ void map_close(struct aro_server *s)
 	if (m->dragging)
 		wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, "default");
 	m->dragging = false;
-	for (int i = 0; i < m->n; i++)
+	for (int i = 0; i < m->n; i++) {
 		qtext_show(&m->items[i].label, false);
+		if (m->items[i].tag)
+			wlr_scene_node_set_enabled(&m->items[i].tag->node, false);
+	}
 	if (m->has_caption)
 		qtext_show(&m->caption, false);
 	animate(s, 0);
@@ -582,11 +594,25 @@ bool map_tick(struct aro_server *s, uint32_t now)
 			if (meet(in, screen, &cut))
 				ui_snap_place(it->snap, in, cut);
 		}
-		qtext_move(&it->label, b.x, b.y + b.h + 4);
+		/* the title's tag, bottom left inside the card */
+		const int lw = it->label.w, lh = it->label.h;
+		const ly_box tag = { b.x + MAP_TAG_PAD, b.y + b.h - lh - 3 * MAP_TAG_PAD / 2 - MAP_EDGE,
+		                     lw + 2 * MAP_TAG_PAD, lh + MAP_TAG_PAD };
+		if (it->tag) {
+			wlr_scene_node_set_position(&it->tag->node, tag.x, tag.y);
+			wlr_scene_rect_set_size(it->tag, tag.w, tag.h);
+		}
+		qtext_move(&it->label, tag.x + MAP_TAG_PAD, tag.y + MAP_TAG_PAD / 2);
 	}
 	if (t >= 1 && m->p_to >= 1) {
-		for (int i = 0; i < m->n; i++)
-			qtext_show(&m->items[i].label, true);
+		for (int i = 0; i < m->n; i++) {
+			struct map_item *it = &m->items[i];
+			/* a card too small to hold its title goes without */
+			const bool fits = it->label.w + 4 * MAP_TAG_PAD <= it->at.w && it->label.h + 4 * MAP_TAG_PAD <= it->at.h;
+			qtext_show(&it->label, fits);
+			if (it->tag)
+				wlr_scene_node_set_enabled(&it->tag->node, fits);
+		}
 		if (m->has_caption)
 			qtext_show(&m->caption, true);
 	}

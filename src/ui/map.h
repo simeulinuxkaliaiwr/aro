@@ -21,6 +21,7 @@ struct map_item {
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_rect *edge;    /* the card's frame; the accent when chosen */
 	struct ui_snap *snap;           /* the window, live */
+	struct wlr_scene_rect *tag;     /* the title's ground, inside the card's foot */
 	struct qtext label;
 	ly_box at;                      /* its card, on the map */
 };
