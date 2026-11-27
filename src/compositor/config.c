@@ -165,6 +165,8 @@ static bool parse_combo(struct aro_config *c, char *spec,
 			*mods |= WLR_MODIFIER_CTRL;
 		else if (!strcasecmp(tok, "shift"))
 			*mods |= WLR_MODIFIER_SHIFT;
+		else if (!strcasecmp(tok, "desktop"))
+			*mods |= Q_MOD_DESKTOP;
 		else {
 			for (size_t i = 0; i < sizeof mouse_buttons / sizeof mouse_buttons[0]; i++)
 				if (!strcasecmp(tok, mouse_buttons[i].name))
@@ -173,6 +175,9 @@ static bool parse_combo(struct aro_config *c, char *spec,
 				*sym = xkb_keysym_from_name(tok, XKB_KEYSYM_CASE_INSENSITIVE);
 		}
 	}
+	/* desktop+ is where the pointer is, so it goes with a mouse button only */
+	if ((*mods & Q_MOD_DESKTOP) && !*button)
+		return false;
 	return (*sym != XKB_KEY_NoSymbol) != (*button != 0);
 }
 

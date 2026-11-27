@@ -824,6 +824,27 @@ alive
 config
 sleep 0.3
 
+# 4g4. desktop+ mouse binds: only a click on the empty desktop runs them
+config "bind = desktop+mouse_right, spawn, touch $T/desk"
+sleep 0.3
+rm -f "$T/desk"
+client click right 640 360
+sleep 0.4
+[ -f "$T/desk" ] && ok "desktop+: a click on the empty desktop runs it" || bad "desktop+: a click on the empty desktop runs it"
+rm -f "$T/desk"
+client window 1 3 > "$T/desk.out" 2>&1 &
+CD=$!
+if wait_for "$T/desk.out" "1 windows open"; then
+	client click right 640 360
+	sleep 0.4
+	[ ! -f "$T/desk" ] && ok "desktop+: a click on a window goes to the window" || bad "desktop+: a click on a window goes to the window"
+fi
+wait "$CD"
+printf '%s\n' "bind = desktop+q, close" > "$T/bad.conf"
+"$ARO" -c "$T/bad.conf" > /dev/null 2>&1 && bad "desktop+: refused with a key" || ok "desktop+: refused with a key"
+config
+sleep 0.3
+
 # 4j. an app's icon is drawn in its header, left of the title
 client window 1 3 icon > "$T/icon.out" 2>&1 &
 CI=$!

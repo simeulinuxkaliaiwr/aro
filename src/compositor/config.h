@@ -76,8 +76,11 @@ enum q_action {
 	Q_PAN,          /* layout = canvas, num: ly_edge, or -1 for home; the camera flies there */
 };
 
+/* a mouse bind with `desktop+`: only a click on the empty desktop (the wallpaper counts) */
+#define Q_MOD_DESKTOP (1u << 30)
+
 struct q_bind {
-	uint32_t mods;          /* WLR_MODIFIER_*, with `mod` already resolved */
+	uint32_t mods;          /* WLR_MODIFIER_*, with `mod` already resolved; Q_MOD_DESKTOP too */
 	xkb_keysym_t sym;       /* level-0 keysym, as the key handler compares */
 	uint32_t button;        /* a mouse button (BTN_*) instead of a key; else 0 */
 	enum q_action action;

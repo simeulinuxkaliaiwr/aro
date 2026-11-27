@@ -603,6 +603,13 @@ neither the press nor the release; such bindings take precedence over
 .B mod+drag
 and
 .BR mod+right-drag .
+With
+.B desktop+
+in front, a mouse binding acts only on a click on the empty desktop (the
+wallpaper counts; windows, panels and the bar keep their clicks), and wins
+there over the same binding without it:
+.B "bind = desktop+mouse_right, spawn, foot"
+opens a terminal from the desktop.
 The first
 .B bind
 line replaces all default bindings; see

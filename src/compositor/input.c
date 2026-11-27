@@ -22,6 +22,7 @@
 #endif
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
 #include <wlr/types/wlr_relative_pointer_v1.h>
@@ -796,6 +797,26 @@ void cursor_motion_abs(struct wl_listener *l, void *data)
 		pointer_motion_common(s, ev->time_msec);
 }
 
+/* nothing under the pointer but the desktop: no window, no panel, at most the wallpaper */
+static bool on_desktop(struct aro_server *s)
+{
+	double sx, sy;
+	struct wlr_surface *surface = NULL;
+	/* aro's own bar has no surface, and is no desktop */
+	struct aro_output *o = output_at(s, s->cursor->x, s->cursor->y);
+	const ly_box u = o ? usable_area(o) : (ly_box){ 0 };
+	if (!o || s->cursor->x < u.x || s->cursor->y < u.y ||
+	    s->cursor->x >= u.x + u.w || s->cursor->y >= u.y + u.h)
+		return false;
+	if (view_at(s, s->cursor->x, s->cursor->y, &surface, &sx, &sy))
+		return false;
+	if (!surface)
+		return true;
+	struct wlr_layer_surface_v1 *ls =
+		wlr_layer_surface_v1_try_from_wlr_surface(wlr_surface_get_root_surface(surface));
+	return ls && ls->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
+}
+
 /* a bound mouse button runs its action; neither press nor release reaches the app */
 static bool mouse_bind(struct aro_server *s, struct wlr_pointer_button_event *ev)
 {
@@ -812,12 +833,21 @@ static bool mouse_bind(struct aro_server *s, struct wlr_pointer_button_event *ev
 	struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 	uint32_t mods = kb ? wlr_keyboard_get_modifiers(kb) : 0;
 	mods &= WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO;
-	for (int i = 0; i < s->cfg.nbinds; i++) {
-		const struct q_bind *b = &s->cfg.binds[i];
-		if (b->button == ev->button && b->mods == mods) {
-			s->mouse_binds_held |= bit;
-			run_action(s, b);
-			return true;
+	/* desktop+ binds: only over the empty desktop, which the wallpaper counts as */
+	if (on_desktop(s))
+		mods |= Q_MOD_DESKTOP;
+	/* a desktop+ bind first, where it applies; then a plain one, which works there too */
+	for (int pass = 0; pass < 2; pass++) {
+		const uint32_t want = pass ? mods & ~Q_MOD_DESKTOP : mods;
+		if (pass && want == mods)
+			break;
+		for (int i = 0; i < s->cfg.nbinds; i++) {
+			const struct q_bind *b = &s->cfg.binds[i];
+			if (b->button == ev->button && b->mods == want) {
+				s->mouse_binds_held |= bit;
+				run_action(s, b);
+				return true;
+			}
 		}
 	}
 	return false;

@@ -308,6 +308,9 @@ resize_step = 0.04          # resize amount per keypress
 # a combo can end in a mouse button instead of a key:
 #   mouse_left, mouse_right, mouse_middle, mouse_back, mouse_forward
 #   bind = mod+mouse_back, workspace, 1
+# with desktop+ it only acts on a click on the empty desktop (the wallpaper
+# counts; windows and panels keep their clicks), as lilith opens a terminal:
+#   bind = desktop+mouse_right, spawn, foot
 #
 # actions: spawn <cmd> | close | quit | float | fullscreen
 #          sweep [cmd]   (drag a box with the left button, then run cmd; the next
