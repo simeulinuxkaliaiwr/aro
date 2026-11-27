@@ -1,9 +1,10 @@
 /*
  * map.c: layout = canvas, mod+o. Instead of the overview, the plane as a
  * map: every window a live card where it lies, the cards joined by soft
- * lines (the shortest tree through them), the screen's own patch of the
- * plane drawn dashed. The windows fly out of their places into the map and
- * back. A card takes you to its window; empty map flies the camera there.
+ * connectors (the shortest tree through them). The windows fly out of their
+ * places into the map and back. The map drags and scrolls as the canvas
+ * does; a card takes you to its window, a click on empty map flies the
+ * camera there.
  */
 
 #define _DEFAULT_SOURCE /* M_PI */
@@ -25,6 +26,7 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/util/log.h>
 
@@ -32,6 +34,7 @@
 #define MAP_MARGIN 0.10         /* of the screen, round the map */
 #define MAP_GAP 110.0           /* plane px: an empty stretch wider than this is squeezed to it */
 #define MAP_RADIUS 12           /* a card's corners, with SceneFX */
+#define MAP_DRAG 5              /* px a press must move to become a drag */
 #define MAP_EDGE 2              /* a card's frame, px */
 #define MAP_LABEL 22            /* room for a card's title under it */
 
@@ -185,9 +188,9 @@ static int elbow(ly_box a, ly_box b, double *x, double *y)
 		const double mx = (sx + ex) / 2;
 		x[0] = sx; y[0] = acy; x[1] = mx; y[1] = acy; x[2] = mx; y[2] = bcy; x[3] = ex; y[3] = bcy;
 	} else {
-		/* one over the other: out of a's top or bottom, along, into b's */
-		const double sy = bcy > acy ? a.y + a.h + out : a.y - out;
-		const double ey = bcy > acy ? b.y - out : b.y + b.h + out;
+		/* one over the other: out of a's top or bottom, along, into b's; under a card is its title */
+		const double sy = bcy > acy ? a.y + a.h + MAP_LABEL + out : a.y - out;
+		const double ey = bcy > acy ? b.y - out : b.y + b.h + MAP_LABEL + out;
 		const double my = (sy + ey) / 2;
 		x[0] = acx; y[0] = sy; x[1] = acx; y[1] = my; x[2] = bcx; y[2] = my; x[3] = bcx; y[3] = ey;
 	}
@@ -271,27 +274,6 @@ static void draw_art(struct aro_server *s)
 		}
 	}
 
-	/* the patch the screen shows now, dashed */
-	const ly_box here = to_map(m, usable_area(o));
-	rgba(th->ink, &r, &g, &b, &a);
-	cairo_set_source_rgba(cr, r, g, b, 0.45);
-	cairo_set_line_width(cr, 1.0);
-	const double dash[] = { 6, 5 };
-	cairo_set_dash(cr, dash, 2, 0);
-	cairo_rectangle(cr, here.x + 0.5, here.y + 0.5, here.w - 1, here.h - 1);
-	cairo_stroke(cr);
-	cairo_set_dash(cr, NULL, 0, 0);
-	/* its corners, solid */
-	const int c = 10;
-	cairo_set_source_rgba(cr, r, g, b, 0.8);
-	cairo_set_line_width(cr, 1.6);
-	const double X0 = here.x + 0.5, Y0 = here.y + 0.5, X1 = here.x + here.w - 0.5, Y1 = here.y + here.h - 0.5;
-	cairo_move_to(cr, X0, Y0 + c); cairo_line_to(cr, X0, Y0); cairo_line_to(cr, X0 + c, Y0);
-	cairo_move_to(cr, X1 - c, Y0); cairo_line_to(cr, X1, Y0); cairo_line_to(cr, X1, Y0 + c);
-	cairo_move_to(cr, X1, Y1 - c); cairo_line_to(cr, X1, Y1); cairo_line_to(cr, X1 - c, Y1);
-	cairo_move_to(cr, X0 + c, Y1); cairo_line_to(cr, X0, Y1); cairo_line_to(cr, X0, Y1 - c);
-	cairo_stroke(cr);
-
 	cairo_destroy(cr);
 	struct wlr_buffer *buf = ui_surface_buffer(surf);
 	if (!buf)
@@ -345,7 +327,7 @@ static double zoom_for(int n)
 	return n <= 1 ? 0.6 : n <= 2 ? 0.52 : n <= 4 ? 0.44 : n <= 8 ? 0.36 : n <= 16 ? 0.28 : 0.22;
 }
 
-/* plane to map: the empty plane squeezed, then everything and the screen's patch fitted */
+/* plane to map: the empty plane squeezed, then the windows fitted (the screen, with none) */
 static void fit(struct aro_server *s)
 {
 	struct aro_map *m = &s->map;
@@ -355,10 +337,13 @@ static void fit(struct aro_server *s)
 	for (int i = 0; i < m->n; i++, n++) {
 		const ly_box b = view_target(m->items[i].view);
 		lx[n] = b.x; hx[n] = b.x + b.w;
-		ly_[n] = b.y; hy[n] = b.y + b.h;
+		/* room for the title under the card, as the plane measures it at this zoom */
+		ly_[n] = b.y; hy[n] = b.y + b.h + (MAP_LABEL + 8) / zoom_for(m->n);
 	}
-	lx[n] = u.x; hx[n] = u.x + u.w; ly_[n] = u.y; hy[n] = u.y + u.h;
-	n++;
+	if (n == 0) {
+		lx[n] = u.x; hx[n] = u.x + u.w; ly_[n] = u.y; hy[n] = u.y + u.h;
+		n++;
+	}
 	squeeze_build(&m->sx, lx, hx, n);
 	squeeze_build(&m->sy, ly_, hy, n);
 
@@ -419,14 +404,17 @@ static bool build(struct aro_server *s, struct aro_output *o)
 			wlr_scene_rect_set_corner_radius(it->edge, MAP_RADIUS);
 #endif
 		if (qtext_init(&it->label, it->tree, s->cfg.theme.font_small)) {
-			const char *t = view_title(v);
-			const char *app = view_app_id(v);
-			qtext_set(&it->label, t && *t ? t : app ? app : "", s->cfg.theme.dim, o->scale, 260);
 			qtext_show(&it->label, false);
 		}
 		m->n++;
 	}
 	fit(s);
+	/* each title as wide as its card */
+	for (int i = 0; i < m->n; i++) {
+		const char *t = view_title(m->items[i].view), *app = view_app_id(m->items[i].view);
+		qtext_set(&m->items[i].label, t && *t ? t : app ? app : "", s->cfg.theme.dim, o->scale,
+		          m->items[i].at.w > 40 ? m->items[i].at.w : 40);
+	}
 	draw_art(s);
 	return true;
 }
@@ -470,6 +458,9 @@ void map_close(struct aro_server *s)
 		return;
 	m->open = false;
 	m->pressed = false;
+	if (m->dragging)
+		wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, "default");
+	m->dragging = false;
 	for (int i = 0; i < m->n; i++)
 		qtext_show(&m->items[i].label, false);
 	animate(s, 0);
@@ -515,6 +506,10 @@ bool map_tick(struct aro_server *s, uint32_t now)
 	t = t < 0 ? 0 : t > 1 ? 1 : t;
 	m->p = m->p_from + (m->p_to - m->p_from) * ease(t);
 	const double e = m->p;
+	if (m->art_dirty && m->open) {
+		m->art_dirty = false;
+		draw_art(s);
+	}
 
 	float col[4];
 	ui_color(s->cfg.theme.bg, col);
@@ -588,9 +583,36 @@ static void pick(struct aro_server *s, int i)
 		cursor_warp_to_box(s, view_target(v), dx, dy);
 }
 
+/* the whole map moves by dx, dy: cards, lines and dots together */
+static void slide_map(struct aro_server *s, double dx, double dy)
+{
+	struct aro_map *m = &s->map;
+	if (dx == 0 && dy == 0)
+		return;
+	m->ox += dx;
+	m->oy += dy;
+	for (int i = 0; i < m->n; i++)
+		m->items[i].at = to_map(m, view_target(m->items[i].view));
+	m->art_dirty = true;
+	schedule(s);
+}
+
 void map_pointer_motion(struct aro_server *s, double x, double y)
 {
 	struct aro_map *m = &s->map;
+	if (m->pressed && !m->dragging &&
+	    (fabs(x - m->press_x) > MAP_DRAG || fabs(y - m->press_y) > MAP_DRAG)) {
+		m->dragging = true;
+		m->drag_x = m->press_x;
+		m->drag_y = m->press_y;
+		wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, "grabbing");
+	}
+	if (m->dragging) {
+		slide_map(s, x - m->drag_x, y - m->drag_y);
+		m->drag_x = x;
+		m->drag_y = y;
+		return;
+	}
 	const int i = item_at(m, x, y);
 	if (i >= 0 && i != m->sel) {
 		m->sel = i;
@@ -615,6 +637,12 @@ void map_pointer_button(struct aro_server *s, uint32_t button, bool pressed)
 	if (!m->pressed)
 		return;
 	m->pressed = false;
+	if (m->dragging) {
+		/* a drag only moved the map: nothing is picked */
+		m->dragging = false;
+		wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, "default");
+		return;
+	}
 	const double x = s->cursor->x, y = s->cursor->y;
 	const int i = item_at(m, x, y);
 	if (i >= 0) {
@@ -627,6 +655,13 @@ void map_pointer_button(struct aro_server *s, uint32_t button, bool pressed)
 	const double py = unsqueeze(&m->sy, m->y0 + (y - m->oy) / m->k);
 	map_close(s);
 	canvas_look_at(s, o, px, py);
+}
+
+void map_pointer_axis(struct aro_server *s, bool horizontal, double delta)
+{
+	/* scrolling down shows what is below: the map moves up */
+	const double d = -delta * 4.0;
+	slide_map(s, horizontal ? d : 0, horizontal ? 0 : d);
 }
 
 void map_key(struct aro_server *s, uint32_t mods, xkb_keysym_t sym)

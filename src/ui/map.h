@@ -47,6 +47,9 @@ struct aro_map {
 	int sel;                        /* chosen card, or -1 */
 	bool pressed;
 	double press_x, press_y;
+	bool dragging;                  /* the map held and moved, as the canvas is dragged */
+	double drag_x, drag_y;          /* the pointer at the last motion */
+	bool art_dirty;                 /* moved: the lines and dots drawn again next frame */
 };
 
 void map_init(struct aro_server *s);
@@ -62,6 +65,8 @@ bool map_tick(struct aro_server *s, uint32_t now);
 
 void map_pointer_motion(struct aro_server *s, double x, double y);
 void map_pointer_button(struct aro_server *s, uint32_t button, bool pressed);
+/* a wheel or two fingers move the map, as they move the canvas */
+void map_pointer_axis(struct aro_server *s, bool horizontal, double delta);
 void map_key(struct aro_server *s, uint32_t mods, xkb_keysym_t sym);
 
 void map_view_commit(struct aro_server *s, struct aro_view *v);

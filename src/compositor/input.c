@@ -1056,8 +1056,10 @@ void cursor_axis(struct wl_listener *l, void *data)
 		overview_pointer_axis(s, ev->delta, ev->delta_discrete);
 		return;
 	}
-	if (!aro_locked(s) && map_active(s))
+	if (!aro_locked(s) && map_active(s)) {
+		map_pointer_axis(s, ev->orientation == WL_POINTER_AXIS_HORIZONTAL_SCROLL, ev->delta);
 		return;
+	}
 	/* a wheel over a group's tabs steps through them */
 	if (!aro_locked(s) && ev->delta_discrete && ev->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL) {
 		double sx, sy;
