@@ -329,6 +329,12 @@ replaces this table entirely.
 | `mod+drag` | move; a tiled window tears out of the tree |
 | `mod+right-drag` | resize |
 | drag a header / a border | move / resize, no modifier |
+| `mod+shift+drag` | canvas: pan from anywhere, over windows too |
+| `mod+m` / `mod+o` | maximize (a column, or a floating window) / overview, a map on a canvas |
+
+Mouse binds can carry `desktop+`, acting only on a click on the empty
+desktop: `bind = desktop+mouse_right, spawn, foot` opens a terminal there,
+while windows keep their right clicks.
 
 ## Getting help
 
