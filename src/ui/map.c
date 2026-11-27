@@ -142,6 +142,29 @@ static double unsqueeze(const struct map_squeeze *q, double y)
 	return q->src[q->n - 1] + (y - q->dst[q->n - 1]);
 }
 
+/* the map's ground: the background, lifted a little toward the text, so cards
+ * the colour of the background (a terminal on a matching theme) still show */
+static uint32_t ground(const struct q_theme *th)
+{
+	uint32_t out = 0xff;
+	for (int sh = 24; sh >= 8; sh -= 8) {
+		const int a = (th->bg >> sh) & 0xff, b = (th->ink >> sh) & 0xff;
+		out |= (uint32_t)(a + (b - a) * 6 / 100) << sh;
+	}
+	return out;
+}
+
+static double lum(uint32_t c)
+{
+	return (0.299 * ((c >> 24) & 0xff) + 0.587 * ((c >> 16) & 0xff) + 0.114 * ((c >> 8) & 0xff)) / 255.0;
+}
+
+/* a card's frame: the border colour, unless it is lost on the ground; then dim text */
+static uint32_t card_edge(const struct q_theme *th)
+{
+	return fabs(lum(th->line) - lum(ground(th))) > 0.08 ? th->line : (th->dim & 0xffffff00) | 0x90;
+}
+
 /* the plane's box as it lies on the map */
 static ly_box to_map(const struct aro_map *m, ly_box b)
 {
@@ -379,7 +402,7 @@ static bool build(struct aro_server *s, struct aro_output *o)
 	if (!m->tree)
 		return false;
 	float col[4];
-	ui_color(s->cfg.theme.bg, col);
+	ui_color(ground(&s->cfg.theme), col);
 	col[3] = 0;
 	m->scrim = wlr_scene_rect_create(m->tree, o->box.w, o->box.h, col);
 	if (m->scrim)
@@ -400,7 +423,7 @@ static bool build(struct aro_server *s, struct aro_output *o)
 		it->tree = wlr_scene_tree_create(m->tree);
 		if (!it->tree)
 			continue;
-		ui_color(s->cfg.theme.line, col);
+		ui_color(card_edge(&s->cfg.theme), col);
 		it->edge = wlr_scene_rect_create(it->tree, 1, 1, col);
 		it->snap = ui_snap_create(it->tree, v, MAP_RADIUS - MAP_EDGE);
 #ifdef ARO_EFFECTS
@@ -528,7 +551,7 @@ bool map_tick(struct aro_server *s, uint32_t now)
 	}
 
 	float col[4];
-	ui_color(s->cfg.theme.bg, col);
+	ui_color(ground(&s->cfg.theme), col);
 	col[3] *= (float)e;          /* the map is its own surface: nothing shows through */
 	if (m->scrim)
 		wlr_scene_rect_set_color(m->scrim, col);
@@ -547,7 +570,7 @@ bool map_tick(struct aro_server *s, uint32_t now)
 		if (!on)
 			continue;
 		if (it->edge) {
-			ui_color(chosen ? s->cfg.theme.accent : s->cfg.theme.line, col);
+			ui_color(chosen ? s->cfg.theme.accent : card_edge(&s->cfg.theme), col);
 			wlr_scene_rect_set_color(it->edge, col);
 			wlr_scene_node_set_position(&it->edge->node, vis.x, vis.y);
 			wlr_scene_rect_set_size(it->edge, vis.w, vis.h);
