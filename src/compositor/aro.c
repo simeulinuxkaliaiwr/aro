@@ -1673,6 +1673,7 @@ void view_unmap(struct wl_listener *l, void *data)
 	v->scratch = v->stashed = false;        /* rules decide again on the next map */
 	v->swept = false;
 	v->canvas = false;
+	v->maxed = false;
 	grab_forget(s, v);
 	ftl_destroy(v);
 	mru_remove(s, v);

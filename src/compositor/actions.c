@@ -362,7 +362,10 @@ void run_action(struct aro_server *s, const struct q_bind *b)
 		sweep_start(s, b->arg);
 		return;
 	case Q_PAN:
-		canvas_glide(s, aro_focused_output(s), (ly_edge)(b->num < 0 ? 0 : b->num), b->num < 0);
+		if (b->num == -2)
+			canvas_center(s, f);
+		else
+			canvas_glide(s, aro_focused_output(s), (ly_edge)(b->num < 0 ? 0 : b->num), b->num < 0);
 		return;
 	case Q_WALLPAPERS:
 		if (s->cursor_mode == ARO_CURSOR_PASSTHROUGH)
@@ -379,6 +382,11 @@ void run_action(struct aro_server *s, const struct q_bind *b)
 		}
 		return;
 	case Q_MAXIMIZE:
+		/* a floating window (every window on a canvas) fills the screen, and goes back */
+		if (f && f->floating && !f->fullscreen && f->output) {
+			float_maximize(s, f);
+			return;
+		}
 		if (f && f->node && f->output && !f->fullscreen &&
 		    ws_layout(s, f->output, f->workspace) == Q_LAYOUT_SCROLL) {
 			const double share = column_share(s, f);

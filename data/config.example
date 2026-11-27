@@ -326,10 +326,11 @@ resize_step = 0.04          # resize amount per keypress
 #          wallpapers   (the wallpaper picker; see wallpaper_dir)
 #          scratchpad_show [app_id]   (bring the latest scratchpad window, or the
 #                   latest matching the glob, to this workspace; again hides it)
-#          maximize (layout = scroll: the column fills the screen, or goes back)
+#          maximize (layout = scroll: the column fills the screen, or goes back;
+#                   a floating window, every window on a canvas, the same)
 #          width next|prev   (layout = scroll: the next preset column width)
-#          pan left|right|up|down|home   (layout = canvas: the camera a third of
-#                   the screen that way, or back where it started)
+#          pan left|right|up|down|home|center   (layout = canvas: the camera a third
+#                   of the screen that way, back where it started, or onto the focused window)
 #          workspace|sendto 1..32
 #          split right|down
 #          switch next|prev

@@ -636,17 +636,19 @@ Dialogs do not take the box: they belong with their parent window.
 .BR focus ", " move ", " resize " " left | right | up | down
 Across monitors too, by the same rule.
 .TP
-.BR pan " " left | right | up | down | home
+.BR pan " " left | right | up | down | home | center
 On a
 .B canvas
-workspace, fly the camera a third of the screen that way, or back where it
-started.
+workspace, fly the camera a third of the screen that way, back where it
+started, or so the focused window sits in the middle.
 .TP
 .B maximize
 On a
 .B scroll
 workspace, widen the focused column to the whole screen; again, and it
 goes back to the width it had.
+A floating window (every window on a canvas) fills the screen the same way,
+and goes back to where it was.
 .TP
 .BR width " [" next | prev ]
 On a

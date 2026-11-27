@@ -140,6 +140,8 @@ struct aro_view {
 	bool csd;
 	ly_box fbox;
 	ly_box pre_fs;
+	bool maxed;             /* floating, filling the screen; pre_max is where it goes back to */
+	ly_box pre_max;
 
 	/* frame nodes: border, bg, ring, header, content, popups */
 	struct wlr_scene_tree *frame_tree;

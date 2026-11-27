@@ -215,6 +215,8 @@ void canvas_pan(struct aro_server *s, struct aro_output *o, double dx, double dy
 			continue;
 		}
 		v->fbox = shifted(v->fbox, mx, my);
+		if (v->maxed)
+			v->pre_max = shifted(v->pre_max, mx, my);
 		v->geo.from = shifted(v->geo.from, mx, my);
 		v->geo.to = shifted(v->geo.to, mx, my);
 		v->geo.cur = shifted(v->geo.cur, mx, my);
@@ -306,6 +308,35 @@ void canvas_show(struct aro_server *s, struct aro_view *v, int *dx, int *dy)
 		*dx = (int)lround(o->cam.x[o->cur_ws] - (cx - mx));
 	if (dy)
 		*dy = (int)lround(o->cam.y[o->cur_ws] - (cy - my));
+}
+
+void float_maximize(struct aro_server *s, struct aro_view *v)
+{
+	if (!v || !v->floating || v->fullscreen || !v->output)
+		return;
+	const ly_box u = usable_area(v->output);
+	const int g = s->cfg.theme.outer_gap;
+	const ly_box full = { u.x + g, u.y + g, u.w - 2 * g, u.h - 2 * g };
+	/* maxed and still filling the screen: back; moved off it since: fill again */
+	if (v->maxed && box_eq(v->fbox, full)) {
+		v->fbox = v->pre_max;
+		v->maxed = false;
+	} else {
+		if (!v->maxed)
+			v->pre_max = v->fbox;
+		v->fbox = full;
+		v->maxed = true;
+	}
+	v->float_follow = false;        /* we chose the size */
+	aro_arrange(s);
+}
+
+void canvas_center(struct aro_server *s, struct aro_view *v)
+{
+	if (!v || !view_on_plane(v) || v->fullscreen)
+		return;
+	const ly_box b = view_target(v);
+	canvas_look_at(s, v->output, b.x + b.w / 2.0, b.y + b.h / 2.0);
 }
 
 void canvas_look_at(struct aro_server *s, struct aro_output *o, double x, double y)

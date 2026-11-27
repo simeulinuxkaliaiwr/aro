@@ -73,7 +73,7 @@ enum q_action {
 	Q_TAB,          /* num: +1 next tab, -1 previous */
 	Q_WALLPAPERS,   /* the wallpaper picker */
 	Q_SWEEP,        /* draw a box for the next window; arg: shell command or NULL */
-	Q_PAN,          /* layout = canvas, num: ly_edge, or -1 for home; the camera flies there */
+	Q_PAN,          /* layout = canvas, num: ly_edge, -1 home, -2 the focused window to the middle */
 };
 
 /* a mouse bind with `desktop+`: only a click on the empty desktop (the wallpaper counts) */

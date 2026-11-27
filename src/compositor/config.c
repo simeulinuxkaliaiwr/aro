@@ -236,6 +236,8 @@ bool config_parse_action(const char *name, const char *arg,
 	if (!strcasecmp(name, "pan")) {
 		if (arg && !strcasecmp(arg, "home"))
 			*num = -1;
+		else if (arg && !strcasecmp(arg, "center"))
+			*num = -2;
 		else if (!arg || !parse_edge(arg, num))
 			return false;
 		*action = Q_PAN;

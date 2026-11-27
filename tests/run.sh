@@ -769,6 +769,23 @@ if wait_for "$T/canvas.out" "2 windows open"; then
 	[ "$rx1" -lt $((rx0 - 100)) ] && ok "canvas: a window held at the edge pans the plane ($rx0 -> $rx1)" \
 		|| bad "canvas: a window held at the edge pans the plane ($rx0 -> $rx1)"
 	ctl dispatch pan home > /dev/null; sleep 0.6
+	# maximize fills the screen and goes back where it was
+	f=$(focus_id)
+	read qx qy qw qh <<< "$(cgeo "$f")"
+	ctl dispatch maximize > /dev/null; sleep 0.4
+	read Mx My Mw Mh <<< "$(cgeo "$f")"
+	ctl dispatch maximize > /dev/null; sleep 0.4
+	read bx2 by2 bw2 bh2 <<< "$(cgeo "$f")"
+	[ "$Mw" -gt 1100 ] && [ "$bx2,$by2,$bw2,$bh2" = "$qx,$qy,$qw,$qh" ] && ok "canvas: maximize fills the screen and goes back" \
+		|| bad "canvas: maximize fills the screen and goes back ($qx,$qy ${qw}x$qh -> ${Mw}x$Mh -> $bx2,$by2 ${bw2}x$bh2)"
+	# pan center: the focused window to the middle
+	ctl dispatch pan right > /dev/null; ctl dispatch pan down > /dev/null; sleep 0.6
+	ctl dispatch pan center > /dev/null; sleep 0.6
+	read cx _ cw _ <<< "$(cgeo "$f")"
+	mid=$((cx + cw / 2))
+	[ "$mid" -gt 600 ] && [ "$mid" -lt 680 ] && ok "canvas: pan center brings the window to the middle ($mid)" \
+		|| bad "canvas: pan center brings the window to the middle ($mid)"
+	ctl dispatch pan home > /dev/null; sleep 0.6
 	# a window closing hands the focus to one still there, not to nothing
 	client window 1 1 > /dev/null 2>&1
 	sleep 0.4
