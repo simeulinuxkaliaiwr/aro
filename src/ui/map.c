@@ -29,8 +29,9 @@
 #include <wlr/util/log.h>
 
 #define MAP_MAX 64
-#define MAP_MARGIN 0.12         /* of the screen, round the map */
-#define MAP_MAX_K 0.5           /* the map is always a step back */
+#define MAP_MARGIN 0.10         /* of the screen, round the map */
+#define MAP_GAP 110.0           /* plane px: an empty stretch wider than this is squeezed to it */
+#define MAP_RADIUS 12           /* a card's corners, with SceneFX */
 #define MAP_EDGE 2              /* a card's frame, px */
 #define MAP_LABEL 22            /* room for a card's title under it */
 
@@ -69,27 +70,128 @@ static void rgba(uint32_t c, double *r, double *g, double *b, double *a)
 	*a = (c & 0xff) / 255.0;
 }
 
-/* the plane's point as it lies on the map, and back */
+/* ── squeezing the empty plane ─────────────────────────────────────────
+ * Along each axis, the stretches no window covers shrink to MAP_GAP: one
+ * window far away does not make every card tiny, and the order (what lies
+ * left of what, above what) stays as it is. Covered stretches keep their size. */
+
+static int cmp_double(const void *a, const void *b)
+{
+	const double x = *(const double *)a, y = *(const double *)b;
+	return (x > y) - (x < y);
+}
+
+/* lo[i]..hi[i]: what the windows (and the screen) cover along this axis */
+static void squeeze_build(struct map_squeeze *q, const double *lo, const double *hi, int n)
+{
+	double p[2 * MAP_MAX + 4];
+	int np = 0;
+	for (int i = 0; i < n; i++) {
+		p[np++] = lo[i];
+		p[np++] = hi[i];
+	}
+	qsort(p, np, sizeof *p, cmp_double);
+	q->n = 0;
+	double at = 0;
+	for (int i = 0; i < np; i++) {
+		if (q->n > 0 && p[i] == q->src[q->n - 1])
+			continue;
+		if (q->n > 0) {
+			/* this stretch: covered by something, or empty */
+			const double a = q->src[q->n - 1], b = p[i], mid = (a + b) / 2;
+			bool covered = false;
+			for (int k = 0; k < n && !covered; k++)
+				covered = lo[k] <= mid && mid <= hi[k];
+			at += covered ? b - a : fmin(b - a, MAP_GAP);
+		}
+		q->src[q->n] = p[i];
+		q->dst[q->n] = at;
+		q->n++;
+	}
+}
+
+static double squeeze(const struct map_squeeze *q, double x)
+{
+	if (q->n == 0)
+		return x;
+	if (x <= q->src[0])
+		return q->dst[0] + (x - q->src[0]);
+	for (int i = 1; i < q->n; i++)
+		if (x <= q->src[i]) {
+			const double s = q->src[i] - q->src[i - 1];
+			return q->dst[i - 1] + (s > 0 ? (x - q->src[i - 1]) / s * (q->dst[i] - q->dst[i - 1]) : 0);
+		}
+	return q->dst[q->n - 1] + (x - q->src[q->n - 1]);
+}
+
+static double unsqueeze(const struct map_squeeze *q, double y)
+{
+	if (q->n == 0)
+		return y;
+	if (y <= q->dst[0])
+		return q->src[0] + (y - q->dst[0]);
+	for (int i = 1; i < q->n; i++)
+		if (y <= q->dst[i]) {
+			const double d = q->dst[i] - q->dst[i - 1];
+			return q->src[i - 1] + (d > 0 ? (y - q->dst[i - 1]) / d * (q->src[i] - q->src[i - 1]) : 0);
+		}
+	return q->src[q->n - 1] + (y - q->dst[q->n - 1]);
+}
+
+/* the plane's box as it lies on the map */
 static ly_box to_map(const struct aro_map *m, ly_box b)
 {
-	return (ly_box){ (int)lround(m->ox + (b.x - m->x0) * m->k), (int)lround(m->oy + (b.y - m->y0) * m->k),
-	                 (int)lround(b.w * m->k), (int)lround(b.h * m->k) };
+	const double x0 = squeeze(&m->sx, b.x), x1 = squeeze(&m->sx, b.x + b.w);
+	const double y0 = squeeze(&m->sy, b.y), y1 = squeeze(&m->sy, b.y + b.h);
+	const int x = (int)lround(m->ox + (x0 - m->x0) * m->k), y = (int)lround(m->oy + (y0 - m->y0) * m->k);
+	return (ly_box){ x, y, (int)lround(m->ox + (x1 - m->x0) * m->k) - x,
+	                 (int)lround(m->oy + (y1 - m->y0) * m->k) - y };
 }
 
 /* ── the art: dots, lines, the screen ──────────────────────────────────── */
 
-/* where the straight line from a's middle toward b leaves the box a */
-static void exit_point(ly_box a, double tx, double ty, double *x, double *y)
+/* a polyline whose bends are rounded off, radius r at most */
+static void rounded_path(cairo_t *cr, const double *x, const double *y, int n, double r)
 {
-	const double cx = a.x + a.w / 2.0, cy = a.y + a.h / 2.0;
-	const double dx = tx - cx, dy = ty - cy;
-	double t = 1.0;
-	if (dx != 0)
-		t = fmin(t, (a.w / 2.0 + 3) / fabs(dx));
-	if (dy != 0)
-		t = fmin(t, (a.h / 2.0 + 3) / fabs(dy));
-	*x = cx + dx * t;
-	*y = cy + dy * t;
+	cairo_move_to(cr, x[0], y[0]);
+	for (int i = 1; i < n - 1; i++) {
+		const double l0 = hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
+		const double l1 = hypot(x[i + 1] - x[i], y[i + 1] - y[i]);
+		const double rr = fmin(r, fmin(l0, l1) / 2);
+		if (rr < 0.5) {
+			cairo_line_to(cr, x[i], y[i]);
+			continue;
+		}
+		const double ax = x[i] - (x[i] - x[i - 1]) / l0 * rr, ay = y[i] - (y[i] - y[i - 1]) / l0 * rr;
+		const double bx = x[i] + (x[i + 1] - x[i]) / l1 * rr, by = y[i] + (y[i + 1] - y[i]) / l1 * rr;
+		cairo_line_to(cr, ax, ay);
+		/* a quarter circle, near enough: control points 55 % of the way to the corner */
+		cairo_curve_to(cr, ax + (x[i] - ax) * 0.55, ay + (y[i] - ay) * 0.55,
+		               bx + (x[i] - bx) * 0.55, by + (y[i] - by) * 0.55, bx, by);
+	}
+	cairo_line_to(cr, x[n - 1], y[n - 1]);
+}
+
+/* the connector from card a to card b: out of the side facing b, square bends, into b */
+static int elbow(ly_box a, ly_box b, double *x, double *y)
+{
+	const double acx = a.x + a.w / 2.0, acy = a.y + a.h / 2.0, bcx = b.x + b.w / 2.0, bcy = b.y + b.h / 2.0;
+	const double gapx = fabs(bcx - acx) - (a.w + b.w) / 2.0, gapy = fabs(bcy - acy) - (a.h + b.h) / 2.0;
+	const double out = 3;
+	if (gapx >= gapy) {
+		/* side by side: out of a's side, across, into b's side */
+		const double sx = bcx > acx ? a.x + a.w + out : a.x - out;
+		const double ex = bcx > acx ? b.x - out : b.x + b.w + out;
+		const double mx = (sx + ex) / 2;
+		x[0] = sx; y[0] = acy; x[1] = mx; y[1] = acy; x[2] = mx; y[2] = bcy; x[3] = ex; y[3] = bcy;
+	} else {
+		/* one over the other: out of a's top or bottom, along, into b's */
+		const double sy = bcy > acy ? a.y + a.h + out : a.y - out;
+		const double ey = bcy > acy ? b.y - out : b.y + b.h + out;
+		const double my = (sy + ey) / 2;
+		x[0] = acx; y[0] = sy; x[1] = acx; y[1] = my; x[2] = bcx; y[2] = my; x[3] = bcx; y[3] = ey;
+	}
+	return 4;
 }
 
 static void draw_art(struct aro_server *s)
@@ -107,9 +209,9 @@ static void draw_art(struct aro_server *s)
 
 	/* the plane's grid, at the map's scale, faint */
 	rgba(th->ink, &r, &g, &b, &a);
-	const double step = 48.0 * m->k * 2;
-	if (step >= 8) {
-		cairo_set_source_rgba(cr, r, g, b, 0.07);
+	const double step = 28.0;
+	{
+		cairo_set_source_rgba(cr, r, g, b, 0.08);
 		const double sx = fmod(m->ox - o->box.x, step), sy = fmod(m->oy - o->box.y, step);
 		for (double y = o->box.y + sy; y < o->box.y + h; y += step)
 			for (double x = o->box.x + sx; x < o->box.x + w; x += step) {
@@ -139,29 +241,22 @@ static void draw_art(struct aro_server *s)
 		in[u] = true;
 		if (from[u] >= 0) {
 			const ly_box A = m->items[from[u]].at, B = m->items[u].at;
-			double ax, ay, bx, by;
-			exit_point(A, B.x + B.w / 2.0, B.y + B.h / 2.0, &ax, &ay);
-			exit_point(B, A.x + A.w / 2.0, A.y + A.h / 2.0, &bx, &by);
-			/* a gentle arc: the control point off the middle, square to the line */
-			const double mx = (ax + bx) / 2, my = (ay + by) / 2;
-			const double len = hypot(bx - ax, by - ay);
-			const double nx = len > 0 ? -(by - ay) / len : 0, ny = len > 0 ? (bx - ax) / len : 0;
-			const double bend = len * 0.12 * ((u & 1) ? 1 : -1);
-			const double cx = mx + nx * bend, cy = my + ny * bend;
+			double px[4], py[4];
+			const int np = elbow(A, B, px, py);
 			for (int pass = 0; pass < 2; pass++) {
-				cairo_move_to(cr, ax, ay);
-				cairo_curve_to(cr, (ax + 2 * cx) / 3, (ay + 2 * cy) / 3, (bx + 2 * cx) / 3, (by + 2 * cy) / 3, bx, by);
-				cairo_set_line_width(cr, pass ? 1.6 : 9.0);
+				rounded_path(cr, px, py, np, 16);
+				cairo_set_line_width(cr, pass ? 1.8 : 9.0);
 				cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-				cairo_set_source_rgba(cr, r, g, b, pass ? 0.75 : 0.14);
+				cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+				cairo_set_source_rgba(cr, r, g, b, pass ? 0.8 : 0.13);
 				cairo_stroke(cr);
 			}
 			/* a small knot where the line meets each card */
-			cairo_set_source_rgba(cr, r, g, b, 0.85);
+			cairo_set_source_rgba(cr, r, g, b, 0.9);
 			cairo_new_sub_path(cr);
-			cairo_arc(cr, ax, ay, 2.6, 0, 2 * M_PI);
+			cairo_arc(cr, px[0], py[0], 3.0, 0, 2 * M_PI);
 			cairo_new_sub_path(cr);
-			cairo_arc(cr, bx, by, 2.6, 0, 2 * M_PI);
+			cairo_arc(cr, px[np - 1], py[np - 1], 3.0, 0, 2 * M_PI);
 			cairo_fill(cr);
 		}
 		for (int i = 0; i < n; i++) {
@@ -244,23 +339,39 @@ static void teardown(struct aro_server *s)
 	m->o = NULL;
 }
 
-/* plane to map: everything on the plane and the screen's patch, fitted with a margin */
+/* how far back the map stands for n windows: few get big cards, many small ones */
+static double zoom_for(int n)
+{
+	return n <= 1 ? 0.6 : n <= 2 ? 0.52 : n <= 4 ? 0.44 : n <= 8 ? 0.36 : n <= 16 ? 0.28 : 0.22;
+}
+
+/* plane to map: the empty plane squeezed, then everything and the screen's patch fitted */
 static void fit(struct aro_server *s)
 {
 	struct aro_map *m = &s->map;
 	const ly_box u = usable_area(m->o);
-	int x0 = u.x, y0 = u.y, x1 = u.x + u.w, y1 = u.y + u.h;
-	for (int i = 0; i < m->n; i++) {
+	double lx[MAP_MAX + 1], hx[MAP_MAX + 1], ly_[MAP_MAX + 1], hy[MAP_MAX + 1];
+	int n = 0;
+	for (int i = 0; i < m->n; i++, n++) {
 		const ly_box b = view_target(m->items[i].view);
-		x0 = b.x < x0 ? b.x : x0;
-		y0 = b.y < y0 ? b.y : y0;
-		x1 = b.x + b.w > x1 ? b.x + b.w : x1;
-		y1 = b.y + b.h + MAP_LABEL > y1 ? b.y + b.h + MAP_LABEL : y1;
+		lx[n] = b.x; hx[n] = b.x + b.w;
+		ly_[n] = b.y; hy[n] = b.y + b.h;
+	}
+	lx[n] = u.x; hx[n] = u.x + u.w; ly_[n] = u.y; hy[n] = u.y + u.h;
+	n++;
+	squeeze_build(&m->sx, lx, hx, n);
+	squeeze_build(&m->sy, ly_, hy, n);
+
+	double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+	for (int i = 0; i < n; i++) {
+		x0 = fmin(x0, squeeze(&m->sx, lx[i]));
+		x1 = fmax(x1, squeeze(&m->sx, hx[i]));
+		y0 = fmin(y0, squeeze(&m->sy, ly_[i]));
+		y1 = fmax(y1, squeeze(&m->sy, hy[i]));
 	}
 	const ly_box area = { u.x + (int)(u.w * MAP_MARGIN), u.y + (int)(u.h * MAP_MARGIN),
-	                      (int)(u.w * (1 - 2 * MAP_MARGIN)), (int)(u.h * (1 - 2 * MAP_MARGIN)) };
-	double k = fmin((double)area.w / (x1 - x0), (double)area.h / (y1 - y0));
-	k = fmin(k, MAP_MAX_K);
+	                      (int)(u.w * (1 - 2 * MAP_MARGIN)), (int)(u.h * (1 - 2 * MAP_MARGIN)) - MAP_LABEL };
+	const double k = fmin(fmin(area.w / (x1 - x0), area.h / (y1 - y0)), zoom_for(m->n));
 	m->k = k;
 	m->x0 = x0;
 	m->y0 = y0;
@@ -302,7 +413,11 @@ static bool build(struct aro_server *s, struct aro_output *o)
 			continue;
 		ui_color(s->cfg.theme.line, col);
 		it->edge = wlr_scene_rect_create(it->tree, 1, 1, col);
-		it->snap = ui_snap_create(it->tree, v, 0);
+		it->snap = ui_snap_create(it->tree, v, MAP_RADIUS - MAP_EDGE);
+#ifdef ARO_EFFECTS
+		if (it->edge)
+			wlr_scene_rect_set_corner_radius(it->edge, MAP_RADIUS);
+#endif
 		if (qtext_init(&it->label, it->tree, s->cfg.theme.font_small)) {
 			const char *t = view_title(v);
 			const char *app = view_app_id(v);
@@ -508,7 +623,8 @@ void map_pointer_button(struct aro_server *s, uint32_t button, bool pressed)
 	}
 	/* empty map: the camera goes there */
 	struct aro_output *o = m->o;
-	const double px = m->x0 + (x - m->ox) / m->k, py = m->y0 + (y - m->oy) / m->k;
+	const double px = unsqueeze(&m->sx, m->x0 + (x - m->ox) / m->k);
+	const double py = unsqueeze(&m->sy, m->y0 + (y - m->oy) / m->k);
 	map_close(s);
 	canvas_look_at(s, o, px, py);
 }

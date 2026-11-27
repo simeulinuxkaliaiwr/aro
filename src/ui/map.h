@@ -39,9 +39,10 @@ struct aro_map {
 	struct map_item *items;
 	int n;
 
-	/* plane to map: m = o + (b - x0) * k */
+	/* plane to map: empty stretches squeezed to a gap (sq), then m = o + (sq(b) - x0) * k */
+	struct map_squeeze { int n; double src[2 * 64 + 4], dst[2 * 64 + 4]; } sx, sy;
 	double k, ox, oy;
-	int x0, y0;
+	double x0, y0;
 
 	int sel;                        /* chosen card, or -1 */
 	bool pressed;
