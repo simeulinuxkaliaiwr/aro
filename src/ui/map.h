@@ -35,7 +35,9 @@ struct aro_map {
 	int ws;
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_rect *scrim;
-	struct wlr_scene_buffer *art;   /* the dots, the lines, where the screen is */
+	struct wlr_scene_buffer *art;   /* the dots and the connectors */
+	struct qtext caption;           /* which workspace, how many windows */
+	bool has_caption;
 	struct map_item *items;
 	int n;
 

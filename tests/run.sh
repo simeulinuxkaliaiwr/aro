@@ -679,7 +679,7 @@ cgeo() {
 		print substr(r, 1, p) + 0, substr(r, p + 1) + 0, wh[1], wh[2]
 	}'
 }
-client window 2 14 > "$T/canvas.out" 2>&1 &
+client window 2 28 > "$T/canvas.out" 2>&1 &
 CC=$!
 if wait_for "$T/canvas.out" "2 windows open"; then
 	sleep 0.4
@@ -745,9 +745,39 @@ if wait_for "$T/canvas.out" "2 windows open"; then
 	sleep 0.6
 	[ "$(focus_id)" = "$f" ] && ok "canvas: mod+o opens the map and a right click folds it" \
 		|| bad "canvas: mod+o opens the map and a right click folds it ($(focus_id) != $f)"
+	# a drag on the map moves the map, not the plane, and picks nothing
+	read mx0 _ _ _ <<< "$(cgeo "$A")"
+	ctl dispatch overview > /dev/null; sleep 0.8
+	client click left 640 600 300 560; sleep 0.3
+	read mx1 _ _ _ <<< "$(cgeo "$A")"
+	[ "$(focus_id)" = "$f" ] && [ "$mx1" = "$mx0" ] && ok "canvas: dragging the map moves only the map" \
+		|| bad "canvas: dragging the map moves only the map ($mx0 -> $mx1, focus $(focus_id))"
+	# a click on empty map flies the camera to that spot: everything moves away from it
+	client click left 1250 80; sleep 0.9
+	read mx2 _ _ _ <<< "$(cgeo "$A")"
+	# the spot is right of every card: the camera goes right, the windows left
+	[ "$mx2" -lt $((mx1 - 200)) ] && ok "canvas: a click on empty map flies the camera there ($mx1 -> $mx2)" \
+		|| bad "canvas: a click on empty map flies the camera there ($mx1 -> $mx2)"
+	ctl dispatch pan home > /dev/null; sleep 0.6
+	# a window carried to the screen's edge: the plane slides in under it
+	f=$(focus_id)
+	if [ "$f" = "$A" ]; then held=$A rest=$B; else held=$B rest=$A; fi
+	read hx hy hw _ <<< "$(cgeo "$held")"
+	read rx0 _ _ _ <<< "$(cgeo "$rest")"
+	client click left $((hx + hw / 2)) $((hy + 10)) 1279 $((hy + 10)) 700; sleep 0.4
+	read rx1 _ _ _ <<< "$(cgeo "$rest")"
+	[ "$rx1" -lt $((rx0 - 100)) ] && ok "canvas: a window held at the edge pans the plane ($rx0 -> $rx1)" \
+		|| bad "canvas: a window held at the edge pans the plane ($rx0 -> $rx1)"
+	ctl dispatch pan home > /dev/null; sleep 0.6
+	# a window closing hands the focus to one still there, not to nothing
+	client window 1 1 > /dev/null 2>&1
+	sleep 0.4
+	nf=$(focus_id)
+	[ "$nf" = "$A" ] || [ "$nf" = "$B" ] && ok "canvas: closing a window focuses the one used before" \
+		|| bad "canvas: closing a window focuses the one used before (focus '$nf')"
 	alive
 fi
-kill "$CC" 2> /dev/null; wait "$CC" 2> /dev/null
+pkill -P "$CC" 2> /dev/null; kill "$CC" 2> /dev/null; wait "$CC" 2> /dev/null   # the client under the subshell too
 sleep 0.5
 
 # 4g3. sweep_new: a new window waits, told nothing, until a box is drawn for it

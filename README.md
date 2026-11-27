@@ -31,8 +31,9 @@
   window at a time without losing the splits underneath, and `scroll`
   puts windows in columns on a strip the screen slides along.
 - **Or no tiling at all.** `canvas` floats every window on an endless
-  plane, the screen a camera over it: drag the empty desktop, scroll or
-  swipe to look around, and a flick keeps gliding. Focus a window off
+  plane, the screen a camera over it: drag the empty desktop (or anywhere
+  with mod+shift), scroll or swipe to look around, and a flick keeps
+  gliding. Carry a window to the screen's edge and the plane follows. Focus a window off
   screen and the camera flies to it; switch back to a tiling layout and
   the windows tile again. `mod+o` there is a map of the plane: live cards
   joined by soft lines; drag or scroll it like the canvas, click to go anywhere.

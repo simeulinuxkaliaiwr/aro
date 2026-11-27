@@ -1,4 +1,4 @@
-/* click: press and release a mouse button (left, right, middle, back, forward) through a virtual pointer; "click BUTTON X Y [TOX TOY]" goes to X,Y first and drags to TOX,TOY; "click up|down X Y" turns the wheel there (layout 1280x720) */
+/* click: press and release a mouse button (left, right, middle, back, forward) through a virtual pointer; "click BUTTON X Y [TOX TOY [HOLDMS]]" goes to X,Y first and drags to TOX,TOY, holding there HOLDMS before letting go; "click up|down X Y" turns the wheel there (layout 1280x720) */
 #define _DEFAULT_SOURCE /* usleep */
 #include "common.h"
 #include "wlr-virtual-pointer-unstable-v1-client-protocol.h"
@@ -75,6 +75,9 @@ int main(int argc, char **argv)
 		roundtrip(&g);
 		usleep(10000);
 	}
+	/* held still at the end, as a hand waiting at a screen's edge */
+	if (drag && argc >= 7)
+		usleep((useconds_t)atoi(argv[6]) * 1000);
 	zwlr_virtual_pointer_v1_button(p, 2, button, WL_POINTER_BUTTON_STATE_RELEASED);
 	zwlr_virtual_pointer_v1_frame(p);
 	roundtrip(&g);

@@ -70,6 +70,8 @@ void scratch_bring_view(struct aro_server *s, struct aro_view *v);
 void view_set_visible(struct aro_view *v, bool visible);
 ly_box view_target(struct aro_view *v);
 bool view_visible(struct aro_view *v);
+/* the most recent other window showing on o; on a canvas, one in view first */
+struct aro_view *mru_showing(struct aro_server *s, struct aro_output *o, struct aro_view *not);
 ly_node **view_ws_root(struct aro_view *v);
 void workspace_show(struct aro_server *s, int ws);
 void ws_arrange(struct aro_server *s, struct aro_output *o, int ws);

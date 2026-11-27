@@ -26,8 +26,9 @@ allow_tearing = false
 #   at its side) makes a new column; below it (mod+s, or a drop above/below)
 #   stacks in that column. mod+ctrl+h/l change a column's width.
 # canvas: every window floats on an endless plane and the screen is a camera
-#   over it. drag the empty desktop, scroll over it or swipe to look around;
-#   mod+arrows pan, mod+Home goes back. focusing a window off screen flies
+#   over it. drag the empty desktop (or anywhere with mod+shift), scroll over it
+#   or swipe to look around; mod+arrows pan, mod+Home goes back. a window carried
+#   to the screen's edge pulls the plane along. focusing a window off screen flies
 #   there. leaving the canvas tiles its windows again. mod+o there is a map of
 #   the plane: windows as cards joined by soft lines; drag or scroll it;
 #   a card takes you to its window, an empty spot flies the camera there.

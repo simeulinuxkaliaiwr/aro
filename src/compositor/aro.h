@@ -226,6 +226,7 @@ struct aro_output {
 		int ix[ARO_MAX_WS], iy[ARO_MAX_WS];     /* the whole pixels windows have moved */
 		double vx, vy;                  /* a fling, px/s, slowing */
 		uint32_t ms;                    /* its last tick */
+		uint32_t edge_ms;               /* a held window at the screen's edge: the last push */
 		bool flying;                    /* to fx1, fy1, from fx0, fy0 */
 		int fly_ws;
 		double fx0, fy0, fx1, fy1;

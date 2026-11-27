@@ -683,15 +683,23 @@ void view_send_to(struct aro_server *s, struct aro_view *v, int ws)
 
 /* ── scratchpad ────────────────────────────────────────────────────────── */
 
-/* the most recent other window showing on o */
-static struct aro_view *mru_showing(struct aro_server *s, struct aro_output *o,
-                                    struct aro_view *not)
+/* the most recent other window showing on o; on a canvas, one in view first */
+struct aro_view *mru_showing(struct aro_server *s, struct aro_output *o, struct aro_view *not)
 {
-	struct aro_view *m;
-	wl_list_for_each(m, &s->switcher.mru, mru_link)
-		if (m != not && view_visible(m) && m->output == o)
+	const ly_box u = usable_area(o);
+	struct aro_view *m, *any = NULL;
+	wl_list_for_each(m, &s->switcher.mru, mru_link) {
+		if (m == not || !view_visible(m) || m->output != o)
+			continue;
+		if (!view_on_plane(m))
 			return m;
-	return NULL;
+		const ly_box b = view_target(m);
+		if (b.x < u.x + u.w && b.x + b.w > u.x && b.y < u.y + u.h && b.y + b.h > u.y)
+			return m;
+		if (!any)
+			any = m;
+	}
+	return any;
 }
 
 /* hide a scratchpad window; focus goes back to what was used before it */

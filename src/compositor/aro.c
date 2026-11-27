@@ -1700,7 +1700,11 @@ void view_unmap(struct wl_listener *l, void *data)
 			ly_node *root = fo ? fo->ws[fo->cur_ws] : NULL;
 			next = root ? ly_first_leaf(root) : NULL;
 		}
-		aro_focus(s, next ? next->user : NULL);
+		/* no tiles left (a canvas, floating windows only): the one used last, in view if one is */
+		struct aro_output *fo = aro_focused_output(s);
+		struct aro_view *nv = next ? next->user : fo ? mru_showing(s, fo, v) : NULL;
+		aro_focus(s, nv);
+		canvas_show(s, nv, NULL, NULL);
 	}
 	aro_arrange(s);
 }

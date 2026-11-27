@@ -32,6 +32,8 @@
 #define FLY_MS 320              /* a flight to a window, or home */
 #define CASCADE 32              /* px: a new window off one already in its spot */
 #define GRID_STEP 48            /* px between the plane's dots */
+#define EDGE_PX 24              /* a window held this near a screen edge pans the plane */
+#define EDGE_SPEED 1100.0       /* px/s, right at the edge */
 
 bool ws_canvas(struct aro_server *s, struct aro_output *o, int ws)
 {
@@ -318,6 +320,51 @@ void canvas_look_at(struct aro_server *s, struct aro_output *o, double x, double
 	fly(o, cx + (fx - (u.x + u.w / 2.0)), cy + (fy - (u.y + u.h / 2.0)));
 }
 
+/* the screen at (x, y), or NULL off every screen (output_at falls back to the focused one) */
+static struct aro_output *screen_at(struct aro_server *s, double x, double y)
+{
+	struct aro_output *o;
+	wl_list_for_each(o, &s->outputs, link)
+		if (x >= o->box.x && x < o->box.x + o->box.w && y >= o->box.y && y < o->box.y + o->box.h)
+			return o;
+	return NULL;
+}
+
+/* a window carried to the edge of the screen: the plane slides in under it.
+ * An edge with another screen beyond it is a way across, not a push */
+static bool edge_push(struct aro_server *s, struct aro_output *o, uint32_t now)
+{
+	struct aro_view *h = s->grabbed;
+	/* a window picked up near an edge must be carried a little first: picking it up is no push */
+	if (s->cursor_mode != ARO_CURSOR_MOVE || !h || !view_on_plane(h) || h->output != o ||
+	    output_at(s, s->cursor->x, s->cursor->y) != o ||
+	    hypot(s->cursor->x - s->grab_x, s->cursor->y - s->grab_y) < 48) {
+		o->cam.edge_ms = 0;
+		return false;
+	}
+	const ly_box u = usable_area(o);
+	const double x = s->cursor->x, y = s->cursor->y;
+	double vx = 0, vy = 0;
+	if (x < u.x + EDGE_PX && !screen_at(s, o->box.x - 1, y))
+		vx = EDGE_SPEED * (u.x + EDGE_PX - x) / EDGE_PX;
+	else if (x >= u.x + u.w - EDGE_PX && !screen_at(s, o->box.x + o->box.w, y))
+		vx = -EDGE_SPEED * (x - (u.x + u.w - EDGE_PX)) / EDGE_PX;
+	if (y < u.y + EDGE_PX && !screen_at(s, x, o->box.y - 1))
+		vy = EDGE_SPEED * (u.y + EDGE_PX - y) / EDGE_PX;
+	else if (y >= u.y + u.h - EDGE_PX && !screen_at(s, x, o->box.y + o->box.h))
+		vy = -EDGE_SPEED * (y - (u.y + u.h - EDGE_PX)) / EDGE_PX;
+	if (vx == 0 && vy == 0) {
+		o->cam.edge_ms = 0;
+		return false;
+	}
+	double dt = o->cam.edge_ms ? (double)(now - o->cam.edge_ms) / 1000.0 : 1.0 / 60.0;
+	dt = dt <= 0 || dt > 0.1 ? 1.0 / 60.0 : dt;
+	o->cam.edge_ms = now;
+	o->cam.flying = false;
+	canvas_pan(s, o, vx * dt, vy * dt);     /* the held window is not moved: it stays under the pointer */
+	return true;
+}
+
 bool canvas_tick(struct aro_server *s, struct aro_output *o, uint32_t now)
 {
 	if (!ws_canvas(s, o, o->cur_ws)) {
@@ -326,6 +373,8 @@ bool canvas_tick(struct aro_server *s, struct aro_output *o, uint32_t now)
 		return false;
 	}
 	const int ws = o->cur_ws;
+	if (edge_push(s, o, now))
+		return true;
 	if (o->cam.flying) {
 		if (o->cam.fly_ws != ws) {
 			o->cam.flying = false;
@@ -480,7 +529,7 @@ void canvas_drag_end(struct aro_server *s, struct aro_view *v)
 {
 	if (!v || !v->mapped || !v->floating || v->fullscreen || v->sticky || !v->output)
 		return;
-	struct aro_output *to = output_at(s, v->fbox.x + v->fbox.w / 2.0, v->fbox.y + v->fbox.h / 2.0);
+	struct aro_output *to = screen_at(s, v->fbox.x + v->fbox.w / 2.0, v->fbox.y + v->fbox.h / 2.0);
 	if (!to || to == v->output ||
 	    !(ws_canvas(s, v->output, v->workspace) || ws_canvas(s, to, to->cur_ws)))
 		return;

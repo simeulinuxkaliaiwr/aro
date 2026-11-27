@@ -18,6 +18,7 @@
 
 #include <cairo.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -312,6 +313,9 @@ static void teardown(struct aro_server *s)
 	free(m->items);
 	m->items = NULL;
 	m->n = 0;
+	if (m->has_caption)
+		qtext_finish(&m->caption);
+	m->has_caption = false;
 	if (m->tree)
 		wlr_scene_node_destroy(&m->tree->node);
 	m->tree = NULL;
@@ -409,6 +413,16 @@ static bool build(struct aro_server *s, struct aro_output *o)
 		m->n++;
 	}
 	fit(s);
+	/* in a corner, quietly: where this is */
+	if (qtext_init(&m->caption, m->tree, s->cfg.theme.font)) {
+		m->has_caption = true;
+		char line[96];
+		snprintf(line, sizeof line, "workspace %d  ·  %d window%s", o->cur_ws + 1, m->n, m->n == 1 ? "" : "s");
+		qtext_set(&m->caption, line, s->cfg.theme.dim, o->scale, 600);
+		const ly_box u = usable_area(o);
+		qtext_move(&m->caption, u.x + 28, u.y + 22);
+		qtext_show(&m->caption, false);
+	}
 	/* each title as wide as its card */
 	for (int i = 0; i < m->n; i++) {
 		const char *t = view_title(m->items[i].view), *app = view_app_id(m->items[i].view);
@@ -463,6 +477,8 @@ void map_close(struct aro_server *s)
 	m->dragging = false;
 	for (int i = 0; i < m->n; i++)
 		qtext_show(&m->items[i].label, false);
+	if (m->has_caption)
+		qtext_show(&m->caption, false);
 	animate(s, 0);
 	pointer_motion_common(s, aro_now_ms());
 }
@@ -548,6 +564,8 @@ bool map_tick(struct aro_server *s, uint32_t now)
 	if (t >= 1 && m->p_to >= 1) {
 		for (int i = 0; i < m->n; i++)
 			qtext_show(&m->items[i].label, true);
+		if (m->has_caption)
+			qtext_show(&m->caption, true);
 	}
 	if (t >= 1 && m->p_to <= 0) {
 		teardown(s);

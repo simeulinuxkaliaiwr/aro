@@ -896,6 +896,17 @@ void cursor_button(struct wl_listener *l, void *data)
 	struct aro_view *v = view_at(s, s->cursor->x, s->cursor->y,
 	                                &surface, &sx, &sy);
 
+	/* layout = canvas: mod+shift with the left button drags the plane, over windows too */
+	if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED && ev->button == BTN_LEFT && !aro_locked(s)) {
+		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+		const uint32_t m = kb ? wlr_keyboard_get_modifiers(kb) : 0;
+		struct aro_output *po = output_at(s, s->cursor->x, s->cursor->y);
+		if ((m & s->cfg.modkey) && (m & WLR_MODIFIER_SHIFT) && po && ws_canvas(s, po, po->cur_ws)) {
+			canvas_pan_begin(s, po);
+			return;
+		}
+	}
+
 	/* click focuses output */
 	if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		struct aro_output *po = output_at(s, s->cursor->x, s->cursor->y);
