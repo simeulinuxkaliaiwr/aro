@@ -27,6 +27,9 @@ struct aro_ghost {
 	uint32_t edge_col, bg_col, ring_col;
 	bool fullscreen;                /* no chrome, fade only */
 	bool bubble;                    /* open_style = bubble: folds back into its middle */
+	bool on_top;                    /* monocle, floating, fullscreen: over the rest;
+	                                 * tiled: under it, so a neighbour that moves into
+	                                 * the space (the scroll strip) covers the fold */
 	int outer_radius;
 	int border, header_h, text_pad, radius;
 
@@ -244,7 +247,12 @@ void ghost_spawn(struct aro_server *s, struct aro_view *v, ly_box from)
 		free(g);
 		return;
 	}
-	wlr_scene_node_raise_to_top(&g->tree->node);
+	g->on_top = v->fullscreen || v->floating ||
+	            aro_ws_layout(v->output, v->workspace) == Q_LAYOUT_MONOCLE;
+	if (g->on_top)
+		wlr_scene_node_raise_to_top(&g->tree->node);
+	else
+		wlr_scene_node_lower_to_bottom(&g->tree->node);
 
 	const bool focused = s->focused == v;
 	const int bw = ui_frame_border(v), radius = ui_frame_radius(v);
@@ -319,7 +327,8 @@ bool ghost_tick(struct aro_server *s, struct aro_output *o, uint32_t now)
 			continue;
 		}
 		/* focusing the next window raises it; in monocle it would cover us */
-		wlr_scene_node_raise_to_top(&g->tree->node);
+		if (g->on_top)
+			wlr_scene_node_raise_to_top(&g->tree->node);
 		ghost_place(g, (double)el / g->dur_ms);
 		if (g->output == o)
 			more = true;
