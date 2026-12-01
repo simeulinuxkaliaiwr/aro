@@ -468,7 +468,9 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 	const int under = glass ? (hh < inner_h ? hh : inner_h) : 0;
 	round_header(v, glass);
 	place_rect(v->bg, (ly_box){ bw, bw + under, inner_w, inner_h - under }, vis);
-	place_rect(v->ring, (ly_box){ bw, bw, inner_w, 1 }, vis);
+	/* the ring runs along the straight part of the top edge: square, it stuck out past the round corners */
+	const int rr = inner_radius(v) < inner_w / 2 ? inner_radius(v) : inner_w / 2;
+	place_rect(v->ring, (ly_box){ bw + rr, bw, inner_w - 2 * rr > 0 ? inner_w - 2 * rr : 1, 1 }, vis);
 
 	wlr_scene_node_set_enabled(&v->header->node, hh > 0);
 	qtext_show(&v->title, hh > 0 && !v->fullscreen && !cut && !v->group);
