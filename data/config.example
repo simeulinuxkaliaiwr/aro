@@ -222,6 +222,10 @@ drop_anim_ms = 160
 workspace_slide = horizontal    # horizontal | vertical | off
 workspace_slide_ms = 220        # no overshoot; 0 is the same as off
 open_scale = 0.88           # starting scale for new windows
+# open_style = bubble       # scale (default) | bubble: a sheet grows from the window's
+#                           # middle and the window fades in on it, never resized meanwhile
+# open_ms = 450             # bubble: opening
+# close_ms = 260            # bubble: closing (folds back into the middle)
 
 # === window switcher (mod+tab) ===
 # windows in recently-used order, across every workspace and screen.

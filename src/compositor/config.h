@@ -158,6 +158,8 @@ struct q_theme {
 	int anim_ms, anim_fs_ms, anim_focus_ms, drop_ms;
 	int ws_slide_ms;                /* 0 = no slide */
 	double open_scale;
+	bool open_bubble;                /* open_style = bubble: a sheet grows from the middle, the window fades in on it */
+	int open_ms, close_ms;          /* the bubble's in and out */
 
 	int drag_tear, resize_zone;
 	double resize_step;

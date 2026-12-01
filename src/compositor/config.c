@@ -512,6 +512,7 @@ void config_defaults(struct aro_config *c)
 		.anim_focus_ms = TH_ANIM_FOCUS_MS, .drop_ms = TH_DROP_MS,
 		.ws_slide_ms = TH_WS_SLIDE_MS,
 		.open_scale = TH_OPEN_SCALE,
+		.open_ms = 450, .close_ms = 260,
 
 		.drag_tear = TH_DRAG_TEAR, .resize_zone = TH_RESIZE_ZONE,
 		.resize_step = TH_RESIZE_STEP,
@@ -1217,6 +1218,8 @@ static const struct theme_key theme_keys[] = {
 	{ "drop_anim_ms",       K_INT,    T(drop_ms),       0, 5000 },
 	{ "workspace_slide_ms", K_INT,    T(ws_slide_ms),   0, 5000 },
 	{ "open_scale",         K_DOUBLE, T(open_scale),    0, 0 },
+	{ "open_ms",            K_INT,    T(open_ms),       0, 5000 },
+	{ "close_ms",           K_INT,    T(close_ms),      0, 5000 },
 
 	{ "drag_threshold", K_INT,    T(drag_tear),   0, 500 },
 	{ "resize_zone",    K_INT,    T(resize_zone), 0, 200 },
@@ -1412,6 +1415,13 @@ bool config_load(struct aro_config *c, const char *path)
 				c->header = Q_HEADER_ALWAYS;
 			else if (!strcasecmp(value, "auto"))
 				c->header = Q_HEADER_AUTO;
+			else
+				ok = false;
+		} else if (!strcasecmp(key, "open_style")) {
+			if (!strcasecmp(value, "bubble"))
+				c->theme.open_bubble = true;
+			else if (!strcasecmp(value, "scale"))
+				c->theme.open_bubble = false;
 			else
 				ok = false;
 		} else if (!strcasecmp(key, "workspace_slide")) {

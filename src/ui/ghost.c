@@ -26,6 +26,8 @@ struct aro_ghost {
 
 	uint32_t edge_col, bg_col, ring_col;
 	bool fullscreen;                /* no chrome, fade only */
+	bool bubble;                    /* open_style = bubble: folds back into its middle */
+	int outer_radius;
 	int border, header_h, text_pad, radius;
 
 	ly_box from;
@@ -88,9 +90,75 @@ static void ghost_free(struct aro_ghost *g)
 	free(g);
 }
 
+/* bubble: the sheet folds back into the window's middle, the window fading off
+ * it first; the reverse of the opening (ui.c), quicker */
+static void ghost_fold(struct aro_ghost *g, double t)
+{
+	const double p = 1.0 - anim_ease_eval(&UI_BUBBLE_OUT, t);
+	double c = (p - 0.55) / 0.45;
+	const float cp = (float)(c < 0 ? 0 : c > 1 ? 1 : c);
+	const float sa = (float)(p / 0.35 < 1 ? p / 0.35 : 1);   /* the sheet goes at the end */
+	const ly_box whole = { 0, 0, g->from.w, g->from.h };
+	ly_box r;
+	int rad;
+	ui_bubble_at(whole, p, g->outer_radius, &r, &rad);
+	wlr_scene_node_set_position(&g->tree->node, g->from.x, g->from.y);
+
+	const int bw = g->border, hh = g->header_h;
+	const int ir = rad - bw > 0 ? rad - bw : 0;
+	const ly_box in = { r.x + bw, r.y + bw, max_i(r.w - bw * 2, 1), max_i(r.h - bw * 2, 1) };
+
+#ifdef ARO_EFFECTS
+	if (g->edge[0]) {
+		rect_place(g->edge[0], r.x, r.y, r.w, r.h);
+		wlr_scene_rect_set_corner_radius(g->edge[0], rad);
+		wlr_scene_rect_set_clipped_region(g->edge[0], (struct clipped_region){
+			.area = { bw, bw, in.w, in.h },
+			.corners = corner_radii_all(ir),
+		});
+	}
+	wlr_scene_rect_set_corner_radius(g->bg, ir);
+#else
+	if (g->edge[0]) {
+		rect_place(g->edge[0], r.x, r.y, r.w, bw);
+		rect_place(g->edge[1], r.x, r.y + r.h - bw, r.w, bw);
+		rect_place(g->edge[2], r.x, r.y + bw, bw, in.h);
+		rect_place(g->edge[3], r.x + r.w - bw, r.y + bw, bw, in.h);
+	}
+#endif
+	for (int i = 0; i < 4; i++)
+		if (g->edge[i])
+			rect_alpha(g->edge[i], g->edge_col, sa);
+	rect_place(g->bg, in.x, in.y, in.w, in.h);
+	rect_alpha(g->bg, g->bg_col, sa);
+	if (g->ring)
+		wlr_scene_node_set_enabled(&g->ring->node, false);
+
+	const int iw = max_i(g->from.w - bw * 2, 1), ih = max_i(g->from.h - bw * 2, 1);
+	const ly_box cb = { bw, bw + hh, iw, max_i(ih - hh, 1) };
+	ui_snap_place_in(g->snap, cb, in, ir);
+	ui_snap_opacity(g->snap, cp);
+
+	if (g->has_title) {
+		const int tx = bw + g->text_pad, ty = bw + (hh - g->title.h) / 2;
+		qtext_move(&g->title, tx, ty);
+		const bool inside = tx >= in.x && ty >= in.y && tx + g->title.w <= in.x + in.w &&
+		                    ty + g->title.h <= in.y + in.h;
+		if (g->title.node) {
+			wlr_scene_node_set_enabled(&g->title.node->node, inside);
+			wlr_scene_buffer_set_opacity(g->title.node, cp);
+		}
+	}
+}
+
 /* p: time elapsed, 0 to 1; the shrink eases, the fade is linear */
 static void ghost_place(struct aro_ghost *g, double p)
 {
+	if (g->bubble && !g->fullscreen) {
+		ghost_fold(g, p);
+		return;
+	}
+
 	const double k = 1.0 - (1.0 - g->scale) * anim_ease_eval(&EASE, p);
 	const float a = (float)(1.0 - p);
 
@@ -160,7 +228,8 @@ void ghost_spawn(struct aro_server *s, struct aro_view *v, ly_box from)
 	const struct q_theme *th = &s->cfg.theme;
 	const double scale = th->open_scale;
 
-	if (TH_CLOSE_MS <= 0 || scale >= 1.0 || scale <= 0.0)
+	const bool bubble = th->open_bubble && th->close_ms > 0 && !v->fullscreen;
+	if (!bubble && (TH_CLOSE_MS <= 0 || scale >= 1.0 || scale <= 0.0))
 		return;
 	if (!v->output || !v->frame_tree || !v->frame_tree->node.parent ||
 	    from.w <= 0 || from.h <= 0)
@@ -195,7 +264,9 @@ void ghost_spawn(struct aro_server *s, struct aro_view *v, ly_box from)
 	g->bg_col = focused ? th->frame_on : th->frame;
 	g->ring_col = th->accent_soft;
 	g->start_ms = aro_now_ms();
-	g->dur_ms = TH_CLOSE_MS;
+	g->dur_ms = bubble ? (uint32_t)th->close_ms : TH_CLOSE_MS;
+	g->bubble = bubble;
+	g->outer_radius = radius;
 
 	/* stacked like a frame: border, bg, ring, content, title */
 	if (!g->fullscreen) {
@@ -225,7 +296,7 @@ void ghost_spawn(struct aro_server *s, struct aro_view *v, ly_box from)
 	    qtext_init(&g->title, g->tree, th->font)) {
 		g->has_title = true;
 		/* ellipsized to the smallest the frame gets */
-		int end_w = (int)(from.w * g->scale);
+		int end_w = bubble ? from.w : (int)(from.w * g->scale);
 		int avail = max_i(end_w - th->border * 2 - th->text_pad * 2, 1);
 		const char *title = view_title(v);
 		qtext_set(&g->title, title ? title : "",

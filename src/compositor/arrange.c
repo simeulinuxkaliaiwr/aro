@@ -754,10 +754,12 @@ void scratch_bring_view(struct aro_server *s, struct aro_view *v)
 
 	const double k = s->cfg.theme.open_scale;
 	ly_box t = view_target(v);
-	anim_box_set(&v->geo, (ly_box){
+	const bool bubble = s->cfg.theme.open_bubble && s->cfg.theme.open_ms > 0 && !v->fullscreen;
+	anim_box_set(&v->geo, bubble ? t : (ly_box){
 		.x = t.x + (int)(t.w * (1 - k) / 2), .y = t.y + (int)(t.h * (1 - k) / 2),
 		.w = (int)(t.w * k), .h = (int)(t.h * k),
 	});
+	v->reveal_ms = bubble ? (aro_now_ms() ? aro_now_ms() : 1) : 0;
 	view_set_visible(v, true);
 	aro_focus(s, v);
 	aro_arrange(s);

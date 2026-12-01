@@ -160,6 +160,7 @@ struct aro_view {
 	struct ui_snap *snap_last;      /* how it looked when hidden; NULL while shown */
 
 	anim_box geo;                   /* current vs target geometry */
+	uint32_t reveal_ms;             /* open_style = bubble: when it began opening; 0 opened */
 	bool mapped;
 	struct wl_list mru_link;        /* aro_switcher.mru; self-linked when out */
 
@@ -593,6 +594,13 @@ void ui_frame_icon(struct aro_view *v, struct wlr_buffer *buf);
 void ui_frame_clip_content(struct aro_view *v);
 void ui_frame_fullscreen(struct aro_view *v, bool fullscreen);
 void ui_frame_hold_opacity(struct aro_view *v);
+/* open_style = bubble: still opening (asks for frames); ends the reveal when done */
+bool ui_frame_revealing(struct aro_view *v, uint32_t now);
+/* the bubble's sheet at progress p (0 seed, 1 whole) inside whole, and its corner radius */
+extern const anim_ease UI_BUBBLE_IN, UI_BUBBLE_OUT;
+void ui_bubble_at(ly_box whole, double p, int radius, ly_box *box, int *r);
+/* a snapshot laid out in b, cut to clip, rounded at clip's corners */
+void ui_snap_place_in(struct ui_snap *s, ly_box b, ly_box clip, int radius);
 void ui_frame_tabs(struct aro_view *v);
 int ui_frame_tab_at(struct aro_view *v, double lx, double ly);
 bool ui_frame_in_header(struct aro_view *v, double lx, double ly);

@@ -179,6 +179,13 @@ static void paint_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *
 	wlr_scene_buffer_set_opacity(buffer, p->alpha);
 }
 
+static void paint_content_as(struct aro_view *v, float alpha, int radius, bool header)
+{
+	struct paint p = { radius, alpha, header, { 0 } };
+	wlr_scene_node_for_each_buffer(&v->content->node, find_whole, &p);
+	wlr_scene_node_for_each_buffer(&v->content->node, paint_buffer, &p);
+}
+
 static void paint_content(struct aro_view *v, float alpha)
 {
 	struct paint p = { v->fullscreen ? 0 : inner_radius(v), alpha,
@@ -196,6 +203,8 @@ static void hold_opacity(struct wlr_scene_buffer *buffer, int sx, int sy, void *
 /* before each frame: a surface commit puts its buffer back to opaque */
 void ui_frame_hold_opacity(struct aro_view *v)
 {
+	if (v->reveal_ms)
+		return;                 /* the reveal paints the content every frame */
 	float a = frame_opacity(v, v->server->focused == v);
 	if (a < 1.0f)
 		wlr_scene_node_for_each_buffer(&v->content->node, hold_opacity, &a);
@@ -361,6 +370,105 @@ static void frame_paint(struct aro_view *v, bool focused)
 #endif
 }
 
+/* ── open_style = bubble ───────────────────────────────────────────────────
+ * sorairo's bubbles (Material 3 Expressive's container transform), for windows:
+ * a sheet grows out of the window's middle, its corners easing from round to
+ * the frame's, and the window rises in on it once there is room. The client
+ * has its full size from the start and is only cut, never resized, so the
+ * opening costs it nothing. Closing (ghost.c) folds it back, faster. */
+const anim_ease UI_BUBBLE_IN = { 0.05, 0.7, 0.1, 1.0 };     /* emphasized decelerate */
+const anim_ease UI_BUBBLE_OUT = { 0.3, 0.0, 0.8, 0.15 };    /* emphasized accelerate */
+
+void ui_bubble_at(ly_box whole, double p, int radius, ly_box *box, int *r)
+{
+	const ly_box seed = { (int)(whole.w * 0.3), (int)(whole.h * 0.3),
+	                      (int)(whole.w * 0.4), (int)(whole.h * 0.4) };
+	box->x = whole.x + (int)(seed.x * (1 - p) + 0.5);
+	box->y = whole.y + (int)(seed.y * (1 - p) + 0.5);
+	box->w = (int)(seed.w + (whole.w - seed.w) * p + 0.5);
+	box->h = (int)(seed.h + (whole.h - seed.h) * p + 0.5);
+	const double k = p * 1.4 < 1 ? p * 1.4 : 1;
+	const double from = (seed.w < seed.h ? seed.w : seed.h) / 2.0;
+	int rr = (int)(from + (radius - from) * k + 0.5);
+	const int most = (box->w < box->h ? box->w : box->h) / 2;
+	*r = rr < most ? rr : most;
+}
+
+struct reveal {
+	ly_box box;             /* the sheet, in frame coordinates */
+	int radius;
+	float sheet;            /* the sheet's own fade, at the very start */
+	float cp;               /* the window on it */
+	int rise;
+};
+
+static bool reveal_now(struct aro_view *v, ly_box b, struct reveal *rv)
+{
+	const int dur = v->server->cfg.theme.open_ms;
+	if (!v->reveal_ms || v->fullscreen || dur <= 0)
+		return false;
+	const uint32_t el = aro_now_ms() - v->reveal_ms;
+	if (el >= (uint32_t)dur)
+		return false;
+	const double p = anim_ease_eval(&UI_BUBBLE_IN, (double)el / dur);
+	ui_bubble_at((ly_box){ 0, 0, b.w, b.h }, p, ui_frame_radius(v), &rv->box, &rv->radius);
+	double cp = (p - 0.35) / 0.5;
+	rv->cp = (float)(cp < 0 ? 0 : cp > 1 ? 1 : cp);
+	rv->sheet = (float)(p / 0.2 < 1 ? p / 0.2 : 1);
+	rv->rise = (int)((1 - rv->cp) * 14 + 0.5);
+	return true;
+}
+
+bool ui_frame_revealing(struct aro_view *v, uint32_t now)
+{
+	if (!v->reveal_ms)
+		return false;
+	const int dur = v->server->cfg.theme.open_ms;
+	if (!v->fullscreen && dur > 0 && now - v->reveal_ms < (uint32_t)dur)
+		return true;
+	/* done: the frame as it always is */
+	v->reveal_ms = 0;
+	set_radius(v->frame, ui_frame_radius(v));
+	const bool focused = v->server->focused == v;
+	frame_paint(v, focused);
+	wlr_scene_node_set_enabled(&v->ring->node, focused && !v->fullscreen && ui_frame_border(v) > 0);
+	return false;
+}
+
+static bool box_holds(ly_box outer, ly_box in)
+{
+	return in.x >= outer.x && in.y >= outer.y &&
+	       in.x + in.w <= outer.x + outer.w && in.y + in.h <= outer.y + outer.h;
+}
+
+/* opening: the sheet in the header's colour, the window fading in on it */
+static void reveal_paint(struct aro_view *v, const struct reveal *rv, int ir, bool top_cut)
+{
+	const struct q_theme *th = &v->server->cfg.theme;
+	const bool focused = v->server->focused == v;
+	const float a = frame_opacity(v, focused);
+	const float s = rv->sheet * a, cp = rv->cp;
+	float col[4], sheet[4], bg[4];
+
+	color_faded(focused ? th->accent : th->line, s, col);
+	wlr_scene_rect_set_color(v->frame, col);
+	/* solid in the header's colour, turning into window_background as the window arrives */
+	color_faded(focused ? th->frame_on : th->frame, s, sheet);
+	color_faded(frame_bg(v, focused), v->no_bg ? 0 : a, bg);
+	for (int i = 0; i < 4; i++)
+		col[i] = sheet[i] + (bg[i] - sheet[i]) * cp;
+	wlr_scene_rect_set_color(v->bg, col);
+	color_faded(focused ? th->frame_on : th->frame, a * header_alpha(v) * cp, col);
+	wlr_scene_rect_set_color(v->header, col);
+	wlr_scene_buffer_set_opacity(v->gloss, a * cp);
+	if (v->title.node)
+		wlr_scene_buffer_set_opacity(v->title.node, a * cp);
+	if (v->icon)
+		wlr_scene_buffer_set_opacity(v->icon, a * cp);
+	/* the content's top is square under the header, round when the sheet cuts it */
+	paint_content_as(v, a * cp, ir, !top_cut && frame_header(v) > 0);
+}
+
 /* hide chrome in fullscreen */
 void ui_frame_fullscreen(struct aro_view *v, bool fullscreen)
 {
@@ -459,28 +567,51 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 	}
 	const bool cut = vis.x != 0 || vis.y != 0 || vis.w != b.w || vis.h != b.h;
 
+	/* opening as a bubble: everything is cut to the growing sheet */
+	struct reveal rv;
+	const bool rev = reveal_now(v, b, &rv);
+	if (rev)
+		box_meet(vis, rv.box, &vis);
+	const int ir = rev ? (rv.radius - bw > 0 ? rv.radius - bw : 0) : inner_radius(v);
+
 	ly_box border = place_rect(v->frame, (ly_box){ 0, 0, b.w, b.h }, vis);
+	if (rev)
+		set_radius(v->frame, rv.radius);
 #ifdef ARO_EFFECTS
-	place_blur(v, border, ui_frame_radius(v));
+	place_blur(v, border, rev ? rv.radius : ui_frame_radius(v));
 #endif
-	/* behind a see-through header is the blur, not the window background */
-	const bool glass = hh > 0 && header_alpha(v) < 1.0f;
+	/* behind a see-through header is the blur, not the window background;
+	 * while it opens the sheet is solid under all of it */
+	const bool glass = hh > 0 && header_alpha(v) < 1.0f && !rev;
 	const int under = glass ? (hh < inner_h ? hh : inner_h) : 0;
 	round_header(v, glass);
+#ifdef ARO_EFFECTS
+	if (rev) {
+		wlr_scene_rect_set_corner_radii(v->bg, corner_radii_all(ir));
+		wlr_scene_rect_set_corner_radii(v->header, corner_radii_new(ir, ir, 0, 0));
+	}
+#endif
 	place_rect(v->bg, (ly_box){ bw, bw + under, inner_w, inner_h - under }, vis);
 	/* the ring runs along the straight part of the top edge: square, it stuck out past the round corners */
 	const int rr = inner_radius(v) < inner_w / 2 ? inner_radius(v) : inner_w / 2;
 	place_rect(v->ring, (ly_box){ bw + rr, bw, inner_w - 2 * rr > 0 ? inner_w - 2 * rr : 1, 1 }, vis);
 
+	if (rev)
+		wlr_scene_node_set_enabled(&v->ring->node, false);   /* back when it has opened */
+
 	wlr_scene_node_set_enabled(&v->header->node, hh > 0);
-	qtext_show(&v->title, hh > 0 && !v->fullscreen && !cut && !v->group);
+	/* while it opens, the title shows once the sheet has reached it */
+	const bool title_in = !rev || box_holds(vis, (ly_box){ title_x(v), bw + (hh - v->title.h) / 2,
+	                                                         v->title.w, v->title.h });
+	qtext_show(&v->title, hh > 0 && !v->fullscreen && !cut && !v->group && title_in);
 	if (v->group && v->group->tabs && v->group->tabs->node.parent == v->frame_tree)
 		wlr_scene_node_set_enabled(&v->group->tabs->node, !v->fullscreen && !cut);
 	if (v->icon) {
 		/* the icon goes where the title goes */
 		const int isz = icon_size(th);
+		const bool icon_in = !rev || box_holds(vis, (ly_box){ bw + th->text_pad, bw + (hh - isz) / 2, isz, isz });
 		wlr_scene_node_set_enabled(&v->icon->node,
-			isz && hh >= isz && !v->fullscreen && !cut && !v->group);
+			isz && hh >= isz && !v->fullscreen && !cut && !v->group && icon_in);
 		wlr_scene_node_set_position(&v->icon->node, bw + th->text_pad, bw + (hh - isz) / 2);
 	}
 	const ly_box hwant = { bw, bw, inner_w, hh < inner_h ? hh : inner_h };
@@ -491,18 +622,30 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 	const int cw = cb.w;
 	const int ch = cb.h;
 
-	clip_border(v, border, inner_w, inner_h);
+	if (rev) {
+#ifdef ARO_EFFECTS
+		/* the outline hugs the sheet */
+		wlr_scene_rect_set_clipped_region(v->frame, (struct clipped_region){
+			.area = { bw, bw, border.w - bw * 2, border.h - bw * 2 },
+			.corners = corner_radii_all(ir),
+		});
+#endif
+	} else {
+		clip_border(v, border, inner_w, inner_h);
+	}
 
-	wlr_scene_node_set_position(&v->content->node, bw, bw + hh);
+	/* opening: the window rises into place as it fades in */
+	const int rise = rev ? rv.rise : 0;
+	wlr_scene_node_set_position(&v->content->node, bw, bw + hh + rise);
 
 	/* popups follow content origin */
-	wlr_scene_node_set_position(&v->popups->node, bw, bw + hh);
+	wlr_scene_node_set_position(&v->popups->node, bw, bw + hh + rise);
 
 	/* verify wlroots/scenefx calls against current headers */
 	/* clip actual surface tree, not wrapper; and to the visible part */
 	ly_box shown;
 	bool any = box_meet((ly_box){ g.x, g.y, cw, ch },
-	                    (ly_box){ vis.x - bw + g.x, vis.y - bw - hh + g.y, vis.w, vis.h },
+	                    (ly_box){ vis.x - bw + g.x, vis.y - bw - hh - rise + g.y, vis.w, vis.h },
 	                    &shown);
 	wlr_scene_node_set_enabled(&v->content->node, any);
 	if (v->surface_tree && any)
@@ -511,6 +654,9 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 
 	/* don't re-render title every frame */
 	qtext_move(&v->title, title_x(v), bw + (hh - v->title.h) / 2);
+
+	if (rev)
+		reveal_paint(v, &rv, ir, vis.y > bw + hh);
 
 	/* configure client size */
 	/* X11 needs absolute position */
@@ -861,7 +1007,7 @@ struct fx_corner_radii ui_cut_radii(ly_box whole, ly_box vis, int radius)
 }
 #endif
 
-void ui_snap_place(struct ui_snap *s, ly_box b, ly_box clip)
+static void snap_place(struct ui_snap *s, ly_box b, ly_box clip, ly_box round, int radius)
 {
 	if (b.w < 1 || b.h < 1 || s->gw <= 0 || s->gh <= 0) {
 		wlr_scene_node_set_enabled(&s->tree->node, false);
@@ -897,9 +1043,21 @@ void ui_snap_place(struct ui_snap *s, ly_box b, ly_box clip)
 		wlr_scene_node_set_position(&p->buf->node, vis.x, vis.y);
 #ifdef ARO_EFFECTS
 		/* round the corners still showing; a cut edge stays square */
-		wlr_scene_buffer_set_corner_radii(p->buf, ui_cut_radii(b, vis, s->radius));
+		wlr_scene_buffer_set_corner_radii(p->buf, ui_cut_radii(round, vis, radius));
+#else
+		(void)round; (void)radius;
 #endif
 	}
+}
+
+void ui_snap_place(struct ui_snap *s, ly_box b, ly_box clip)
+{
+	snap_place(s, b, clip, b, s->radius);
+}
+
+void ui_snap_place_in(struct ui_snap *s, ly_box b, ly_box clip, int radius)
+{
+	snap_place(s, b, clip, clip, radius);
 }
 
 void ui_snap_opacity(struct ui_snap *s, float a)

@@ -83,6 +83,8 @@ static void output_frame(struct wl_listener *l, void *data)
 			continue;
 		if (anim_box_tick(&v->geo, now))
 			moving = true;
+		if (ui_frame_revealing(v, now))
+			moving = true;
 		ui_frame_geometry(v, view_draw_box(v, now));
 		ui_frame_hold_opacity(v);
 	}

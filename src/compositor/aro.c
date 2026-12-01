@@ -1640,7 +1640,11 @@ void view_map(struct wl_listener *l, void *data)
 		.w = (int)(t.w * s->cfg.theme.open_scale),
 		.h = (int)(t.h * s->cfg.theme.open_scale),
 	};
-	anim_box_set(&v->geo, small);
+	/* bubble: the client gets its size once and a sheet grows over it, so it never
+	 * redraws at a new size every frame of the opening */
+	const bool bubble = s->cfg.theme.open_bubble && s->cfg.theme.open_ms > 0 && !v->fullscreen;
+	anim_box_set(&v->geo, bubble ? t : small);
+	v->reveal_ms = bubble ? (aro_now_ms() ? aro_now_ms() : 1) : 0;
 
 	ui_frame_clip_content(v);
 	ftl_create(v);
