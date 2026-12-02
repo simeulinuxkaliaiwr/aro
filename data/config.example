@@ -219,7 +219,7 @@ drop_anim_ms = 160
 # workspace switches slide the old workspace out and the new one in.
 # a higher workspace number comes in from the right (or from below).
 # with two monitors the windows briefly cross onto the other screen.
-workspace_slide = horizontal    # horizontal | vertical | off
+workspace_slide = horizontal    # horizontal | vertical | shared | off
 workspace_slide_ms = 220        # no overshoot; 0 is the same as off
 open_scale = 0.88           # starting scale for new windows
 # open_style = bubble       # scale (default) | bubble: a sheet grows from the window's

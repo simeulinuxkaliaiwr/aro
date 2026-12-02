@@ -63,13 +63,20 @@ static int inner_radius(struct aro_view *v)
 }
 
 /* this window's opacity: a rule's, else the config's; fullscreen is solid */
-static float frame_opacity(struct aro_view *v, bool f)
+/* the window's own opacity (config and rules), whatever a workspace switch is doing */
+static float frame_opacity_own(struct aro_view *v, bool f)
 {
 	if (v->fullscreen)
 		return 1.0f;
 	const struct aro_config *c = &v->server->cfg;
 	const double r = v->rule_opacity[f ? 0 : 1];
 	return (float)(r > 0 ? r : f ? c->opacity : c->opacity_unfocused);
+}
+
+/* what it is drawn with: faded further while its workspace comes or goes */
+static float frame_opacity(struct aro_view *v, bool f)
+{
+	return frame_opacity_own(v, f) * (1.0f - v->ws_fade);
 }
 
 /* what shows behind the content: window_background, else the frame colour */
@@ -329,7 +336,7 @@ bool ui_frame_create(struct aro_view *v, struct wlr_scene_tree *parent)
 /* see-through: faded, or showing what is behind through window_background */
 static bool frame_see_through(struct aro_view *v, bool focused)
 {
-	return frame_opacity(v, focused) < 1.0f || (!v->fullscreen && (frame_bg(v, focused) & 0xff) < 0xff) ||
+	return frame_opacity_own(v, focused) < 1.0f || (!v->fullscreen && (frame_bg(v, focused) & 0xff) < 0xff) ||
 	       (!v->fullscreen && frame_header(v) > 0 && header_alpha(v) < 1.0f);
 }
 
@@ -366,8 +373,20 @@ static void frame_paint(struct aro_view *v, bool focused)
 	paint_content(v, a);
 #ifdef ARO_EFFECTS
 	wlr_scene_node_set_enabled(&v->blur->node,
-		v->server->cfg.blur && frame_see_through(v, focused));
+		v->server->cfg.blur && frame_see_through(v, focused) && v->ws_fade < 1.0f);
+	wlr_scene_blur_set_alpha(v->blur, 1.0f - v->ws_fade);   /* the blur fades with its window */
 #endif
+	v->ws_fade_painted = v->ws_fade;
+}
+
+void ui_frame_set_fade(struct aro_view *v, float fade)
+{
+	v->ws_fade = fade < 0 ? 0 : fade > 1 ? 1 : fade;
+	if (v->ws_fade == v->ws_fade_painted || !v->frame)
+		return;
+	if (v->reveal_ms)
+		return;                 /* an opening paints itself every frame, with the fade */
+	frame_paint(v, v->server->focused == v);
 }
 
 /* ── open_style = bubble ───────────────────────────────────────────────────

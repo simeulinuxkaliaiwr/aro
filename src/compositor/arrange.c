@@ -1,6 +1,7 @@
 /* arrange.c: where windows go: tiling, monocle, the scroll strip, workspace slides */
 
 /* scene.h must come first */
+#include <math.h>
 #include "scene.h"
 
 #include "bar.h"
@@ -339,12 +340,89 @@ static int slide_offset(const struct aro_output *o, uint32_t now)
 	return (int)(off + (off >= 0 ? 0.5 : -0.5));
 }
 
+/*
+ * workspace_slide = shared: Material 3's shared axis, for workspaces as
+ * sibling places. The wallpaper and the bars stay; only the windows move.
+ * The old workspace's windows step SHARED_SHIFT aside and fade out early,
+ * speeding up as they go (the bubble's closing curve); the new ones start
+ * SHARED_SHIFT out on the far side, fade in once the old are mostly gone,
+ * and settle on a spring with a little give (the bubbles' opening feel).
+ */
+#define SHARED_SHIFT 44.0
+#define SHARED_OUT_FADE 0.30    /* of the duration */
+#define SHARED_OUT_MOVE 0.45
+#define SHARED_IN_AT 0.20
+#define SHARED_IN_FADE 0.45
+#define SHARED_ZETA 0.72        /* damping: ~4% overshoot, under 2 px */
+
+static double clamp01(double x)
+{
+	return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
+/* an underdamped spring from 0 to 1, settled (to 1%) at t = 1 */
+static double shared_spring(double t)
+{
+	if (t <= 0)
+		return 0;
+	if (t >= 1)
+		return 1;
+	const double z = SHARED_ZETA, w = 4.6 / z;     /* e^(-z w) = 1% */
+	const double wd = w * sqrt(1 - z * z);
+	return 1 - exp(-z * w * t) * (cos(wd * t) + z / sqrt(1 - z * z) * sin(wd * t));
+}
+
+/* the outgoing (in = false) or incoming workspace's offset and fade now */
+static void shared_at(const struct aro_output *o, uint32_t now, bool in, double *off, double *fade)
+{
+	const uint32_t el = now - o->slide.start_ms;
+	const double t = o->slide.dur_ms ? clamp01((double)el / o->slide.dur_ms) : 1;
+	const double d = o->slide.dir;
+
+	if (!in) {
+		const double m = anim_ease_eval(&UI_BUBBLE_OUT, clamp01(t / SHARED_OUT_MOVE));
+		*off = o->slide.out_off0 + (-d * SHARED_SHIFT - o->slide.out_off0) * m;
+		const double f = anim_ease_eval(&UI_BUBBLE_OUT, clamp01(t / SHARED_OUT_FADE));
+		*fade = 1 - o->slide.out_alpha0 * (1 - f);
+		return;
+	}
+	(void)d;
+	/* coming back half-faded waits less for the other to clear */
+	const double at = SHARED_IN_AT * o->slide.in_fade0;
+	const double ti = (t - at) / (1 - at);
+	*off = o->slide.in_off0 * (1 - shared_spring(ti));
+	*fade = o->slide.in_fade0 * (1 - anim_ease_eval(&UI_BUBBLE_IN, clamp01((t - at) / SHARED_IN_FADE)));
+}
+
+float view_slide_fade(struct aro_view *v, uint32_t now)
+{
+	struct aro_output *o = v->output;
+	if (!o || !o->slide.active || !o->slide.shared || v->sticky)
+		return 0;
+	double off, fade;
+	if (view_visible(v))
+		shared_at(o, now, true, &off, &fade);
+	else if (view_leaving(v))
+		shared_at(o, now, false, &off, &fade);
+	else
+		return 0;
+	return (float)fade;
+}
+
 /* how far the slide moves v this frame; 0 with no slide */
 static int draw_offset(struct aro_view *v, uint32_t now)
 {
 	struct aro_output *o = v->output;
 	if (!o || !o->slide.active || v->sticky)
 		return 0;               /* a sticky window is on both workspaces: it stays put */
+	if (o->slide.shared) {
+		double off = 0, fade;
+		if (view_visible(v))
+			shared_at(o, now, true, &off, &fade);
+		else if (view_leaving(v))
+			shared_at(o, now, false, &off, &fade);
+		return (int)lround(off);
+	}
 	if (view_visible(v))
 		return slide_offset(o, now) + o->slide.span;
 	if (view_leaving(v))
@@ -386,7 +464,10 @@ void slide_finish(struct aro_output *o)
 
 	struct aro_view *v;
 	wl_list_for_each(v, &o->server->views, link) {
-		if (v->output == o && v->workspace != o->cur_ws)
+		if (v->output != o)
+			continue;
+		ui_frame_set_fade(v, 0);    /* previews keep a hidden window's look: not a faded one */
+		if (v->workspace != o->cur_ws)
 			view_set_visible(v, false);
 	}
 	wlr_output_schedule_frame(o->wlr_output);
@@ -430,6 +511,42 @@ static void slide_start(struct aro_output *o, int old, int ws)
 		o->slide.active = false;
 		return;
 	}
+
+	if (s->cfg.ws_slide == Q_SLIDE_SHARED) {
+		/* reversing mid-way: what was coming in leaves from where it is */
+		double off0 = 0, fade0 = 0;
+		/* and what was going out comes back from where it is */
+		double in_off0 = (ws > old ? 1 : -1) * SHARED_SHIFT, in_fade0 = 1;
+		const bool running = o->slide.active && o->slide.shared &&
+		                     now - o->slide.start_ms < o->slide.dur_ms;
+		if (running) {
+			shared_at(o, now, true, &off0, &fade0);
+			if (o->slide.out_ws == ws)
+				shared_at(o, now, false, &in_off0, &in_fade0);
+		}
+		/* a third workspace still on its way out goes now */
+		struct aro_view *v;
+		wl_list_for_each(v, &s->views, link)
+			if (o->slide.active && v->output == o && v->workspace == o->slide.out_ws &&
+			    v->workspace != old && v->workspace != ws && !v->sticky) {
+				ui_frame_set_fade(v, 0);
+				view_set_visible(v, false);
+			}
+		o->slide.active = true;
+		o->slide.shared = true;
+		o->slide.vertical = false;
+		o->slide.out_ws = old;
+		o->slide.dir = ws > old ? 1 : -1;
+		o->slide.out_off0 = off0;
+		o->slide.out_alpha0 = 1 - fade0;
+		o->slide.in_off0 = in_off0;
+		o->slide.in_fade0 = in_fade0;
+		o->slide.span = 0;
+		o->slide.start_ms = now;
+		o->slide.dur_ms = (uint32_t)s->cfg.theme.ws_slide_ms;
+		return;
+	}
+	o->slide.shared = false;
 
 	int base = 0;           /* where old is drawn right now */
 	if (o->slide.active && o->slide.vertical == vertical &&

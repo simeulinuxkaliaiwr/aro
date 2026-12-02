@@ -1431,6 +1431,8 @@ bool config_load(struct aro_config *c, const char *path)
 				c->ws_slide = Q_SLIDE_VERTICAL;
 			else if (!strcasecmp(value, "off"))
 				c->ws_slide = Q_SLIDE_OFF;
+			else if (!strcasecmp(value, "shared"))
+				c->ws_slide = Q_SLIDE_SHARED;
 			else
 				ok = false;
 		} else if (!strcasecmp(key, "keyboard_layout")) {

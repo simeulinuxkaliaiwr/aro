@@ -168,8 +168,17 @@ draws aro's title header on every window;
 leaves it out for windows that draw their own.
 Default: always.
 .TP
-.BR workspace_slide " = " horizontal | vertical | off
+.BR workspace_slide " = " horizontal | vertical | shared | off
 How switching workspaces moves.
+.B horizontal
+and
+.B vertical
+push the whole screen along like a strip.
+.B shared
+is Material's shared axis: the wallpaper and bars stay, the old
+workspace's windows step a little aside and fade out, and the new ones
+rise in from the other side and settle on a spring.
+A higher workspace comes from the right.
 Default: horizontal.
 .SH INPUT
 .TP

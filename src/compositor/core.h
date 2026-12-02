@@ -62,6 +62,8 @@ ly_node *tree_insert(struct aro_server *s, struct aro_output *o, int ws, struct 
 ly_box usable_area(struct aro_output *o);
 ly_box view_draw_box(struct aro_view *v, uint32_t now);
 bool view_on_screen(struct aro_view *v);
+/* workspace_slide = shared: how faded v is this frame (0 shown, 1 gone) */
+float view_slide_fade(struct aro_view *v, uint32_t now);
 void view_send_to(struct aro_server *s, struct aro_view *v, int ws);
 void scratch_toggle(struct aro_server *s, struct aro_view *v);
 void scratch_stash(struct aro_server *s, struct aro_view *v);

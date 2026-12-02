@@ -85,6 +85,7 @@ static void output_frame(struct wl_listener *l, void *data)
 			moving = true;
 		if (ui_frame_revealing(v, now))
 			moving = true;
+		ui_frame_set_fade(v, view_slide_fade(v, now));
 		ui_frame_geometry(v, view_draw_box(v, now));
 		ui_frame_hold_opacity(v);
 	}

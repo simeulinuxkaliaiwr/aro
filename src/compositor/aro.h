@@ -122,6 +122,8 @@ struct aro_view {
 	bool no_border, no_header, no_radius;   /* from rules */
 	bool no_bg;                             /* from rules: nothing behind the window */
 	double rule_opacity[2]; /* focused, unfocused; 0: the config's */
+	float ws_fade;          /* workspace_slide = shared: how far faded out (0 shown) */
+	float ws_fade_painted;  /* what the frame was last painted with */
 	struct wlr_scene_blur *blur;    /* behind it when see-through; effects only */
 	double scroll_w;        /* layout = scroll: this column's width share; 0 = the default */
 	double scroll_w_prev;   /* what maximize goes back to */
@@ -254,6 +256,12 @@ struct aro_output {
 		int span;               /* signed: incoming sits this far from outgoing */
 		int from, to;           /* outgoing offset at start and end */
 		uint32_t start_ms, dur_ms;
+		/* workspace_slide = shared */
+		bool shared;
+		int dir;                /* +1: the new one comes from the right */
+		double out_off0;        /* where the outgoing one starts (a reversed slide) */
+		double out_alpha0;
+		double in_off0, in_fade0; /* where the incoming one starts */
 	} slide;
 
 	struct aro_bar bar;          /* one bar per output */
@@ -594,6 +602,8 @@ void ui_frame_icon(struct aro_view *v, struct wlr_buffer *buf);
 void ui_frame_clip_content(struct aro_view *v);
 void ui_frame_fullscreen(struct aro_view *v, bool fullscreen);
 void ui_frame_hold_opacity(struct aro_view *v);
+/* fade a window as a whole (workspace_slide = shared); repaints only on a change */
+void ui_frame_set_fade(struct aro_view *v, float fade);
 /* open_style = bubble: still opening (asks for frames); ends the reveal when done */
 bool ui_frame_revealing(struct aro_view *v, uint32_t now);
 /* the bubble's sheet at progress p (0 seed, 1 whole) inside whole, and its corner radius */

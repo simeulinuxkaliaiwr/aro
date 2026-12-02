@@ -20,6 +20,7 @@ enum q_slide {
 	Q_SLIDE_HORIZONTAL = 0,
 	Q_SLIDE_VERTICAL,
 	Q_SLIDE_OFF,
+	Q_SLIDE_SHARED,         /* Material's shared axis: the old windows step aside and fade, the new rise in */
 };
 
 enum q_layout {
