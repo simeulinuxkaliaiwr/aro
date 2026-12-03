@@ -244,6 +244,21 @@ bool config_parse_action(const char *name, const char *arg,
 		return true;
 	}
 
+	if (!strcasecmp(name, "zoom")) {
+		if (!arg || !strcasecmp(arg, "toggle"))
+			*num = 2;
+		else if (!strcasecmp(arg, "in"))
+			*num = 1;
+		else if (!strcasecmp(arg, "out"))
+			*num = -1;
+		else if (!strcasecmp(arg, "reset"))
+			*num = 0;
+		else
+			return false;
+		*action = Q_ZOOM;
+		return true;
+	}
+
 	if (!strcasecmp(name, "sweep")) {
 		*action = Q_SWEEP;              /* the command, if any, stays in arg */
 		return true;
@@ -424,6 +439,10 @@ static void install_default_binds(struct aro_config *c)
 	bind_add(c, M, XKB_KEY_bracketleft, Q_TAB, -1, NULL);
 	bind_add(c, M, XKB_KEY_w, Q_WALLPAPERS, 0, NULL);
 	bind_add(c, M, XKB_KEY_Home, Q_PAN, -1, NULL);
+	bind_add(c, M | C, XKB_KEY_equal, Q_ZOOM, 1, NULL);
+	bind_add(c, M | C, XKB_KEY_minus, Q_ZOOM, -1, NULL);
+	bind_add(c, M | C, XKB_KEY_0, Q_ZOOM, 0, NULL);
+	bind_add(c, M, XKB_KEY_z, Q_ZOOM, 2, NULL);
 
 	const xkb_keysym_t hjkl[4] = {
 		XKB_KEY_h, XKB_KEY_j, XKB_KEY_k, XKB_KEY_l,

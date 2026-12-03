@@ -274,7 +274,7 @@ void canvas_glide(struct aro_server *s, struct aro_output *o, ly_edge e, bool ho
 		fly(o, 0, 0);
 		return;
 	}
-	const ly_box u = usable_area(o);
+	const ly_box u = zoom_view_area(s, o);   /* a third of what the screen shows, zoomed out too */
 	double x, y;
 	cam_dest(o, &x, &y);
 	x += e == LY_LEFT ? -u.w / 3.0 : e == LY_RIGHT ? u.w / 3.0 : 0;
@@ -284,7 +284,6 @@ void canvas_glide(struct aro_server *s, struct aro_output *o, ly_edge e, bool ho
 
 void canvas_show(struct aro_server *s, struct aro_view *v, int *dx, int *dy)
 {
-	(void)s;
 	if (dx)
 		*dx = 0;
 	if (dy)
@@ -292,7 +291,7 @@ void canvas_show(struct aro_server *s, struct aro_view *v, int *dx, int *dy)
 	if (!v || !view_on_plane(v) || v->fullscreen || v->workspace != v->output->cur_ws)
 		return;
 	struct aro_output *o = v->output;
-	const ly_box u = usable_area(o);
+	const ly_box u = zoom_view_area(s, o);   /* zoomed out, the screen shows more of the plane */
 	double cx, cy;
 	cam_dest(o, &cx, &cy);
 	/* where it will be once a flight under way ends */

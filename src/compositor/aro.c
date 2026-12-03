@@ -1683,6 +1683,7 @@ void view_unmap(struct wl_listener *l, void *data)
 	mru_remove(s, v);
 	overview_rebuild(s);
 	map_view_gone(s, v);
+	zoom_view_gone(s, v);
 
 	/* drop tiled resize grab if windows close */
 	if (s->cursor_mode == ARO_CURSOR_RESIZE_TILE)
@@ -1736,6 +1737,7 @@ static void view_commit(struct wl_listener *l, void *data)
 	ui_frame_clip_content(v);
 	overview_view_commit(v->server, v);
 	map_view_commit(v->server, v);
+	zoom_view_commit(v->server, v);
 }
 
 void view_sweep_answer(struct aro_view *v, const ly_box *box)
@@ -2875,6 +2877,7 @@ teardown:
 	prompt_finish(&s);
 	overview_finish(&s);
 	map_finish(&s);
+	zoom_finish(&s);
 	picker_finish(&s);
 	switcher_finish(&s);
 	ghost_drop(&s, NULL);

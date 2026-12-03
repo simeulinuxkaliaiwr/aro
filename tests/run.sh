@@ -797,6 +797,93 @@ fi
 pkill -P "$CC" 2> /dev/null; kill "$CC" 2> /dev/null; wait "$CC" 2> /dev/null   # the client under the subshell too
 sleep 0.5
 
+# 4g2b. zoom on a canvas: the camera steps back from the plane and in again
+config "layout = canvas" "focus_follows_mouse = false" "switcher_debounce_ms = 0"
+sleep 0.3
+zoom() { ctl monitors | awk '$1 == "zoom" { print $2 }'; }
+client window 2 28 > "$T/zoom.out" 2>&1 &
+CC=$!
+if wait_for "$T/zoom.out" "2 windows open"; then
+	sleep 0.4
+	set -- $(ctl windows | awk 'NR > 1 { print ($1 == "*") ? $2 : $1 }' | sort -n)
+	A=$1 B=$2
+	f=$(focus_id)
+	read z0x z0y zw zh <<< "$(cgeo "$f")"
+	ctl dispatch zoom out > /dev/null; sleep 0.4
+	read z1x z1y _ _ <<< "$(cgeo "$f")"
+	[ "$(zoom)" = 0.8 ] && [ "$z1x,$z1y" = "$z0x,$z0y" ] && ok "zoom: zoom out steps back about the middle ($(zoom))" \
+		|| bad "zoom: zoom out steps back about the middle (zoom '$(zoom)', $z0x,$z0y -> $z1x,$z1y)"
+	ctl dispatch zoom out > /dev/null; ctl dispatch zoom out > /dev/null; sleep 0.5
+	[ "$(zoom)" = 0.512 ] && ok "zoom: quick presses add up ($(zoom))" \
+		|| bad "zoom: quick presses add up ($(zoom))"
+	# zoomed out, the wheel zooms about the pointer: the plane slides toward it
+	client click down 40 600; sleep 0.5
+	read z2x z2y _ _ <<< "$(cgeo "$f")"
+	zz=$(zoom)
+	awk -v z="$zz" 'BEGIN { exit !(z > 0.3 && z < 0.5) }' && [ "$z2x" -lt "$z0x" ] && [ "$z2y" -gt "$z0y" ] \
+		&& ok "zoom: zoomed out, the wheel zooms about the pointer ($zz, $z0x,$z0y -> $z2x,$z2y)" \
+		|| bad "zoom: zoomed out, the wheel zooms about the pointer ($zz, $z0x,$z0y -> $z2x,$z2y)"
+	ctl dispatch zoom reset > /dev/null; sleep 0.5
+	[ -z "$(zoom)" ] && ok "zoom: zoom reset comes back to 1" || bad "zoom: zoom reset comes back to 1 ($(zoom))"
+	# a drag on the empty plane, zoomed out, moves the plane (both windows) by the drag over the zoom
+	ctl dispatch pan center > /dev/null; sleep 0.6         # a camera left from 4g2: the windows in view
+	read a0x a0y _ _ <<< "$(cgeo "$A")"
+	read b0x _ _ _ <<< "$(cgeo "$B")"
+	ctl dispatch zoom out > /dev/null; ctl dispatch zoom out > /dev/null; sleep 0.5
+	client click left 60 650 160 650; sleep 0.4
+	read a1x a1y _ _ <<< "$(cgeo "$A")"
+	read b1x _ _ _ <<< "$(cgeo "$B")"
+	d=$((a1x - a0x))
+	[ "$d" -ge 140 ] && [ "$d" -le 170 ] && [ $((b1x - b0x)) = "$d" ] && [ "$a1y" = "$a0y" ] \
+		&& ok "zoom: a drag on the empty plane moves it, scaled ($d)" \
+		|| bad "zoom: a drag on the empty plane moves it, scaled ($d, B $((b1x - b0x)), $a0y -> $a1y)"
+	# a drag on a window, zoomed out, carries only that window
+	read b1x b1y _ _ <<< "$(cgeo "$B")"
+	zc=$(zoom)
+	read sx sy <<< "$(awk -v z="$zc" -v x=$((b1x + 60)) -v y=$((b1y + 60)) 'BEGIN { printf "%d %d", 640 + (x - 640) * z, 360 + (y - 360) * z }')"
+	client click left "$sx" "$sy" $((sx + 64)) "$sy"; sleep 0.4
+	read a2x _ _ _ <<< "$(cgeo "$A")"
+	read b2x _ _ _ <<< "$(cgeo "$B")"
+	db=$((b2x - b1x))
+	[ "$a2x" = "$a1x" ] && [ "$db" -ge 90 ] && [ "$db" -le 110 ] && [ "$(focus_id)" = "$B" ] \
+		&& ok "zoom: a drag on a window carries only it ($db)" \
+		|| bad "zoom: a drag on a window carries only it (A $a1x -> $a2x, B +$db, focus $(focus_id))"
+	# a click on a window comes back in to it, focused, all on screen: A's corner, clear of B
+	ctl dispatch zoom out > /dev/null; sleep 0.5
+	read a3x a3y aw ah <<< "$(cgeo "$A")"
+	zc=$(zoom)
+	read sx sy <<< "$(awk -v z="$zc" -v x="$a3x" -v y="$a3y" 'BEGIN { printf "%d %d", 640 + (x - 640) * z + 6, 360 + (y - 360) * z + 6 }')"
+	client click left "$sx" "$sy"; sleep 0.6
+	read q2x q2y q2w q2h <<< "$(cgeo "$A")"
+	[ "$(focus_id)" = "$A" ] && [ -z "$(zoom)" ] && [ "$q2x" -ge 0 ] && [ "$q2y" -ge 0 ] && [ $((q2x + q2w)) -le 1280 ] && [ $((q2y + q2h)) -le 720 ] \
+		&& ok "zoom: a click on a window comes back in to it" \
+		|| bad "zoom: a click on a window comes back in to it (focus $(focus_id) want $A, zoom '$(zoom)', $q2x,$q2y ${q2w}x$q2h)"
+	# zoom toggle: everything in view, then back
+	ctl dispatch zoom toggle > /dev/null; sleep 0.5
+	zt=$(zoom)
+	ctl dispatch zoom toggle > /dev/null; sleep 0.5
+	awk -v z="$zt" 'BEGIN { exit !(z > 0 && z <= 0.6) }' && [ -z "$(zoom)" ] && ok "zoom: toggle shows it all and comes back ($zt)" \
+		|| bad "zoom: toggle shows it all and comes back ('$zt', then '$(zoom)')"
+	# a workspace switch or the map drop the zoom at once
+	ctl dispatch zoom out > /dev/null; sleep 0.4
+	ctl dispatch workspace 2 > /dev/null; sleep 0.3
+	ctl dispatch workspace 1 > /dev/null; sleep 0.4
+	[ -z "$(zoom)" ] && [ "$(ctl windows | grep -c floating)" = 2 ] && [ -n "$(focus_id)" ] && ok "zoom: a workspace switch drops it" \
+		|| bad "zoom: a workspace switch drops it ($(zoom), focus '$(focus_id)')"
+	ctl dispatch zoom out > /dev/null; sleep 0.4
+	ctl dispatch overview > /dev/null; sleep 0.8
+	zm=$(zoom)
+	ctl dispatch overview > /dev/null; sleep 0.8
+	[ -z "$zm" ] && ok "zoom: mod+o opens the map from the plane at 1" || bad "zoom: mod+o opens the map from the plane at 1 ($zm)"
+	# right click, zoomed out, comes back in there
+	ctl dispatch zoom out > /dev/null; sleep 0.4
+	client click right 40 600; sleep 0.5
+	[ -z "$(zoom)" ] && ok "zoom: a right click comes back in" || bad "zoom: a right click comes back in ($(zoom))"
+	alive
+fi
+pkill -P "$CC" 2> /dev/null; kill "$CC" 2> /dev/null; wait "$CC" 2> /dev/null
+sleep 0.5
+
 # 4g3. sweep_new: a new window waits, told nothing, until a box is drawn for it
 config "layout = canvas" "sweep_new = canvas" "rule = app_id:aro-test no_border no_header"
 sleep 0.3

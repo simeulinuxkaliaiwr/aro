@@ -75,6 +75,7 @@ enum q_action {
 	Q_WALLPAPERS,   /* the wallpaper picker */
 	Q_SWEEP,        /* draw a box for the next window; arg: shell command or NULL */
 	Q_PAN,          /* layout = canvas, num: ly_edge, -1 home, -2 the focused window to the middle */
+	Q_ZOOM,         /* layout = canvas, num: +1 in, -1 out, 0 back to 1, 2 all in view or back */
 };
 
 /* a mouse bind with `desktop+`: only a click on the empty desktop (the wallpaper counts) */

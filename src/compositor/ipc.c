@@ -226,6 +226,7 @@ static void monitor_json(struct req *r, struct aro_output *o, bool first)
 		          wo->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED
 		                  ? "true" : "false",
 		          o->cur_ws + 1);
+		sb_printf(b, ",\"zoom\":%.3g", zoom_level(r->s, o));
 	}
 	sb_puts(b, "}");
 }
@@ -253,6 +254,8 @@ static void monitor_text(struct req *r, struct aro_output *o)
 	                  ? "on" : "off");
 	sb_printf(b, "  power          %s\n", wo->enabled ? "on" : "off");
 	sb_printf(b, "  workspace      %d\n", o->cur_ws + 1);
+	if (zoom_level(r->s, o) < 1.0)
+		sb_printf(b, "  zoom           %.3g\n", zoom_level(r->s, o));
 }
 
 static void cmd_monitors(struct req *r)

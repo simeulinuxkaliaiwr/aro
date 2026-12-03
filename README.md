@@ -37,6 +37,11 @@
   screen and the camera flies to it; switch back to a tiling layout and
   the windows tile again. `mod+o` there is a map of the plane: live cards
   joined by soft lines; drag or scroll it like the canvas, click to go anywhere.
+  The camera zooms too: `mod+ctrl+minus` / `mod+ctrl+equal` step back and
+  in, `mod+z` stands back far enough to see every window, mod+wheel or a
+  pinch zoom about the pointer. Zoomed out, windows stay live (the
+  focused one keeps the keyboard); click one to come back in to it, drag
+  one to move it, drag the empty plane to look around.
 - **Draw where a window opens.** `mod+shift+Return` turns the cursor into a
   crosshair; drag a box and foot opens in it, floating. The box is drawn
   before the window exists, so the very first size the app is told is the
@@ -315,6 +320,8 @@ replaces this table entirely.
 | `mod+w` | wallpaper picker: arrows browse, type to search, enter applies |
 | `mod+t` | cycle this workspace's layout: manual, dwindle, monocle, scroll, canvas |
 | `mod+arrows` / `mod+Home` | canvas: pan the camera / back home |
+| `mod+ctrl+minus` / `mod+ctrl+equal` / `mod+ctrl+0` | canvas: zoom out / in / back to 1 |
+| `mod+z` | canvas: zoom out to see every window, or back |
 | `mod+m` | scroll layout: column fills the screen, or goes back |
 | `mod+r` | scroll layout: next preset column width |
 | `mod+shift+minus` / `mod+minus` | into the scratchpad / show or hide it |
@@ -330,6 +337,7 @@ replaces this table entirely.
 | `mod+right-drag` | resize |
 | drag a header / a border | move / resize, no modifier |
 | `mod+shift+drag` | canvas: pan from anywhere, over windows too |
+| `mod+wheel` / pinch | canvas: zoom about the pointer (a pinch over an app is the app's, unless mod is held) |
 | `mod+m` / `mod+o` | maximize (a column, or a floating window) / overview, a map on a canvas |
 
 Mouse binds can carry `desktop+`, acting only on a click on the empty

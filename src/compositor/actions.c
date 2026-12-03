@@ -333,6 +333,7 @@ void run_action(struct aro_server *s, const struct q_bind *b)
 		layout_set(s, b->num);
 		return;
 	case Q_OVERVIEW:
+		zoom_drop(s);           /* the map and the overview start from the plane at 1 */
 		/* on a canvas, a map of the plane instead */
 		if (s->map.open || (s->cursor_mode == ARO_CURSOR_PASSTHROUGH && map_wants(s) && !overview_active(s)))
 			map_toggle(s);
@@ -366,6 +367,9 @@ void run_action(struct aro_server *s, const struct q_bind *b)
 			canvas_center(s, f);
 		else
 			canvas_glide(s, aro_focused_output(s), (ly_edge)(b->num < 0 ? 0 : b->num), b->num < 0);
+		return;
+	case Q_ZOOM:
+		zoom_action(s, b->num);
 		return;
 	case Q_WALLPAPERS:
 		if (s->cursor_mode == ARO_CURSOR_PASSTHROUGH)

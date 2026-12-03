@@ -34,6 +34,7 @@
 #include "layout.h"
 #include "text.h"
 #include "wallpaper.h"
+#include "zoom.h"
 
 struct wlr_scene_tree;
 struct wlr_scene_rect;
@@ -420,6 +421,7 @@ struct aro_server {
 	struct aro_overview overview;
 	struct aro_picker picker;            /* wallpapers to choose from */
 	struct aro_map map;                  /* layout = canvas: mod+o's map of the plane */
+	struct aro_zoom zoom;                /* layout = canvas: the camera stepped back */
 	struct aro_sweep sweep;              /* a box drawn for the next window */
 	struct wl_list ghosts;               /* closed windows fading out */
 	struct wl_list inhibitors;

@@ -111,6 +111,9 @@ static void pinch_begin(struct wl_listener *l, void *data)
 {
 	struct aro_server *s = wl_container_of(l, s, gestures.pinch_begin);
 	struct wlr_pointer_pinch_begin_event *ev = data;
+	/* layout = canvas: a pinch over the desktop, with mod, or zoomed out steps the camera */
+	if (ev->fingers >= 2 && !aro_locked(s) && zoom_pinch_begin(s))
+		return;
 	wlr_pointer_gestures_v1_send_pinch_begin(s->gestures.proto, s->seat,
 	                                         ev->time_msec, ev->fingers);
 }
@@ -119,6 +122,10 @@ static void pinch_update(struct wl_listener *l, void *data)
 {
 	struct aro_server *s = wl_container_of(l, s, gestures.pinch_update);
 	struct wlr_pointer_pinch_update_event *ev = data;
+	if (s->zoom.pinching) {
+		zoom_pinch_update(s, ev->scale, ev->dx, ev->dy);
+		return;
+	}
 	wlr_pointer_gestures_v1_send_pinch_update(s->gestures.proto, s->seat,
 		ev->time_msec, ev->dx, ev->dy, ev->scale, ev->rotation);
 }
@@ -127,6 +134,10 @@ static void pinch_end(struct wl_listener *l, void *data)
 {
 	struct aro_server *s = wl_container_of(l, s, gestures.pinch_end);
 	struct wlr_pointer_pinch_end_event *ev = data;
+	if (s->zoom.pinching) {
+		zoom_pinch_end(s, ev->cancelled);
+		return;
+	}
 	wlr_pointer_gestures_v1_send_pinch_end(s->gestures.proto, s->seat,
 	                                       ev->time_msec, ev->cancelled);
 }

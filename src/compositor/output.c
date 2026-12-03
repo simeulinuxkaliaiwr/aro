@@ -76,6 +76,9 @@ static void output_frame(struct wl_listener *l, void *data)
 	/* the camera first, so the windows it carries are drawn where it put them */
 	if (canvas_tick(s, o, now))
 		moving = true;
+	/* then the zoom, which pans as it goes and hides what its copies stand in for */
+	if (zoom_tick(s, o, now))
+		moving = true;
 
 	struct aro_view *v;
 	wl_list_for_each(v, &s->views, link) {
@@ -118,6 +121,7 @@ static void output_frame(struct wl_listener *l, void *data)
 		clock_gettime(CLOCK_MONOTONIC, &ts);
 		wlr_scene_output_send_frame_done(so, &ts);
 		overview_frame_done(s, o, &ts);
+		zoom_frame_done(s, o, &ts);
 	}
 
 	if (moving)
@@ -350,6 +354,7 @@ struct aro_output *output_evacuate(struct aro_server *s,
 	switcher_output_gone(s, o);
 	overview_output_gone(s, o);
 	map_output_gone(s, o);
+	zoom_output_gone(s, o);
 	picker_output_gone(s, o);
 	sweep_output_gone(s, o);
 	canvas_forget_output(s, o);

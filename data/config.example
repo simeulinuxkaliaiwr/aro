@@ -335,6 +335,8 @@ resize_step = 0.04          # resize amount per keypress
 #          width next|prev   (layout = scroll: the next preset column width)
 #          pan left|right|up|down|home|center   (layout = canvas: the camera a third
 #                   of the screen that way, back where it started, or onto the focused window)
+#          zoom in|out|reset|toggle   (layout = canvas: the camera a step nearer or
+#                   further, back to 1, or far enough to see every window and back)
 #          workspace|sendto 1..32
 #          split right|down
 #          switch next|prev
@@ -380,6 +382,10 @@ bind = mod+Down, pan, down
 bind = mod+Up, pan, up
 bind = mod+Right, pan, right
 bind = mod+Home, pan, home
+bind = mod+ctrl+equal, zoom, in
+bind = mod+ctrl+minus, zoom, out
+bind = mod+ctrl+0, zoom, reset
+bind = mod+z, zoom, toggle
 bind = mod+1, workspace, 1
 bind = mod+2, workspace, 2
 bind = mod+3, workspace, 3

@@ -9,6 +9,7 @@
 #include "idle.h"
 #include "ipc.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -661,7 +662,7 @@ static void fullscreen_confine(struct aro_server *s, double *dx, double *dy)
 	if (!s->cfg.fullscreen_confine || !v || !v->mapped || !v->fullscreen || !v->output)
 		return;
 	if (s->focused_layer || aro_locked(s) || prompt_active(s) || picker_active(s) || overview_active(s) ||
-	    map_active(s))
+	    map_active(s) || zoom_active(s))
 		return;
 	struct wlr_box box;
 	wlr_output_layout_get_box(s->output_layout, v->output->wlr_output, &box);
@@ -743,6 +744,10 @@ void cursor_motion(struct wl_listener *l, void *data)
 		map_pointer_motion(s, s->cursor->x, s->cursor->y);
 		return;
 	}
+	if (!aro_locked(s) && zoom_active(s)) {
+		zoom_pointer_motion(s, s->cursor->x, s->cursor->y);
+		return;
+	}
 	if (!aro_locked(s) && sweep_active(s)) {
 		sweep_pointer_motion(s, s->cursor->x, s->cursor->y);
 		return;
@@ -785,6 +790,10 @@ void cursor_motion_abs(struct wl_listener *l, void *data)
 	}
 	if (!aro_locked(s) && map_active(s)) {
 		map_pointer_motion(s, s->cursor->x, s->cursor->y);
+		return;
+	}
+	if (!aro_locked(s) && zoom_active(s)) {
+		zoom_pointer_motion(s, s->cursor->x, s->cursor->y);
 		return;
 	}
 	if (!aro_locked(s) && sweep_active(s)) {
@@ -893,6 +902,16 @@ void cursor_button(struct wl_listener *l, void *data)
 			wlr_seat_pointer_notify_button(s->seat, ev->time_msec,
 			                               ev->button, ev->state);
 		map_pointer_button(s, ev->button, down);
+		return;
+	}
+
+	/* layout = canvas, zoomed out: a click comes in to a window, a drag carries it or the plane */
+	if (!aro_locked(s) && zoom_active(s)) {
+		bool down = ev->state == WL_POINTER_BUTTON_STATE_PRESSED;
+		if (!down && s->seat->pointer_state.button_count > 0)
+			wlr_seat_pointer_notify_button(s->seat, ev->time_msec,
+			                               ev->button, ev->state);
+		zoom_pointer_button(s, ev->button, down);
 		return;
 	}
 
@@ -1044,6 +1063,10 @@ void aro_pointer_moved(struct aro_server *s, uint32_t time)
 		map_pointer_motion(s, s->cursor->x, s->cursor->y);
 		return;
 	}
+	if (!aro_locked(s) && zoom_active(s)) {
+		zoom_pointer_motion(s, s->cursor->x, s->cursor->y);
+		return;
+	}
 	if (!aro_locked(s) && sweep_active(s)) {
 		sweep_pointer_motion(s, s->cursor->x, s->cursor->y);
 		return;
@@ -1100,6 +1123,24 @@ void cursor_axis(struct wl_listener *l, void *data)
 	if (!aro_locked(s) && map_active(s)) {
 		map_pointer_axis(s, ev->orientation == WL_POINTER_AXIS_HORIZONTAL_SCROLL, ev->delta);
 		return;
+	}
+	if (!aro_locked(s) && zoom_active(s)) {
+		zoom_pointer_axis(s, ev->orientation == WL_POINTER_AXIS_HORIZONTAL_SCROLL, ev->delta,
+		                  ev->source == WL_POINTER_AXIS_SOURCE_FINGER);
+		return;
+	}
+	/* layout = canvas: mod and the wheel zoom, over windows too */
+	if (!aro_locked(s) && s->cursor_mode == ARO_CURSOR_PASSTHROUGH &&
+	    ev->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL &&
+	    ev->source != WL_POINTER_AXIS_SOURCE_FINGER && !shortcuts_inhibited(s)) {
+		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+		const uint32_t m = kb ? wlr_keyboard_get_modifiers(kb) : 0;
+		struct aro_output *po = output_at(s, s->cursor->x, s->cursor->y);
+		if ((m & s->cfg.modkey) && !(m & ~s->cfg.modkey & (WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL |
+		    WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO)) && po && ws_canvas(s, po, po->cur_ws)) {
+			zoom_by(s, po, pow(1.12, -ev->delta / 15.0), s->cursor->x, s->cursor->y);
+			return;
+		}
 	}
 	/* a wheel over a group's tabs steps through them */
 	if (!aro_locked(s) && ev->delta_discrete && ev->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL) {

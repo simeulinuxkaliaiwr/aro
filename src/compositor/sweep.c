@@ -117,6 +117,7 @@ static bool arm(struct aro_server *s)
 	if (aro_locked(s) || prompt_active(s) || picker_active(s) || overview_active(s) ||
 	    s->cursor_mode != ARO_CURSOR_PASSTHROUGH || !s->sweep_mark.tree)
 		return false;
+	zoom_drop(s);           /* the box is drawn on the plane at its own size */
 	s->sweep.state = SWEEP_ARMED;
 	wlr_seat_pointer_notify_clear_focus(s->seat);
 	wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, "crosshair");
