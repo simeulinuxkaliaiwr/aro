@@ -43,7 +43,8 @@
   moves the view from anywhere, over windows too (`pan, drag` on any
   mouse button, `zoom` on `wheel_up` / `wheel_down`). Zoomed out, windows stay live (the
   focused one keeps the keyboard); click one to come back in to it, drag
-  one to move it, drag the empty plane to look around.
+  one to move it, drag the empty plane to look around. A small pill shows
+  the level while it changes (`zoom_popup = false` hides it).
 - **Draw where a window opens.** `mod+shift+Return` turns the cursor into a
   crosshair; drag a box and foot opens in it, floating. The box is drawn
   before the window exists, so the very first size the app is told is the

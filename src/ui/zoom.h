@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include "layout.h"
+#include "text.h"
 
 struct aro_server;
 struct aro_output;
@@ -52,6 +53,18 @@ struct aro_zoom {
 
 	bool pinching;
 	double pinch_z;                 /* where the pinch started */
+
+	/* zoom_popup: the level in a pill at the bottom of the screen, fading out once it rests */
+	struct {
+		struct aro_output *o;   /* NULL: none shown */
+		struct wlr_scene_tree *tree;
+		struct wlr_scene_rect *edge, *bg;
+		struct qtext text;
+		bool has_text;
+		int pct;                /* what it says */
+		uint32_t changed;       /* the last change, ms */
+		uint32_t born;          /* when it came up, ms */
+	} pill;
 };
 
 void zoom_finish(struct aro_server *s);

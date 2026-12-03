@@ -196,6 +196,7 @@ struct aro_config {
 	int workspaces;
 
 	bool focus_follows_mouse;
+	bool zoom_popup;                /* layout = canvas: a pill with the zoom level while it changes */
 	bool confirm_quit;      /* ask before the quit bind ends the session */
 	bool fullscreen_confine;        /* a focused fullscreen window keeps the pointer on its output */
 	bool allow_tearing;     /* fullscreen apps that ask may skip vsync */

@@ -864,6 +864,22 @@ if wait_for "$T/zoom.out" "2 windows open"; then
 	ctl dispatch zoom toggle > /dev/null; sleep 0.5
 	awk -v z="$zt" 'BEGIN { exit !(z > 0 && z <= 0.6) }' && [ -z "$(zoom)" ] && ok "zoom: toggle shows it all and comes back ($zt)" \
 		|| bad "zoom: toggle shows it all and comes back ('$zt', then '$(zoom)')"
+	# zoom_popup: the level shows at the bottom middle while it changes, and goes
+	if command -v grim > /dev/null; then
+		strip() { env -i XDG_RUNTIME_DIR="$T/run" WAYLAND_DISPLAY=wayland-0 \
+			grim -g "490,600 300x110" -t ppm - 2>/dev/null | md5sum | cut -c1-12; }
+		ctl dispatch zoom out > /dev/null; sleep 2         # zoomed out, no pill: the dots gone too
+		p0=$(strip)
+		ctl dispatch zoom out > /dev/null; sleep 0.35
+		p1=$(strip)
+		sleep 1.8
+		p2=$(strip)
+		[ "$p1" != "$p0" ] && [ "$p2" = "$p0" ] && ok "zoom_popup: the level pops up and fades out" \
+			|| bad "zoom_popup: the level pops up and fades out ($p0 / $p1 / $p2)"
+		ctl dispatch zoom reset > /dev/null; sleep 0.4
+	else
+		echo "skip  zoom_popup (no grim)"
+	fi
 	# a workspace switch or the map drop the zoom at once
 	ctl dispatch zoom out > /dev/null; sleep 0.4
 	ctl dispatch workspace 2 > /dev/null; sleep 0.3

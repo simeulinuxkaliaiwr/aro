@@ -16,6 +16,7 @@
 #include "theme.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -192,6 +193,119 @@ static void begin(struct aro_server *s, struct aro_output *o)
 	}
 }
 
+static double ease(double t)
+{
+	return 1.0 - pow(1.0 - t, 3.0);
+}
+
+/* ── the level, in a pill ──────────────────────────────────────────────── */
+
+#define PILL_IN_MS 140          /* rising in */
+#define PILL_HOLD_MS 900        /* shown after the last change */
+#define PILL_OUT_MS 320         /* fading out */
+#define PILL_LIFT 10            /* px it rises as it comes in */
+
+static void pill_free(struct aro_server *s)
+{
+	struct aro_zoom *zm = &s->zoom;
+	if (zm->pill.has_text)
+		qtext_finish(&zm->pill.text);
+	if (zm->pill.tree)
+		wlr_scene_node_destroy(&zm->pill.tree->node);
+	if (zm->pill.o)
+		wlr_output_schedule_frame(zm->pill.o->wlr_output);
+	memset(&zm->pill, 0, sizeof zm->pill);
+}
+
+/* the level on o is z now: say so, and stay a while */
+static void pill_show(struct aro_server *s, struct aro_output *o, double z)
+{
+	struct aro_zoom *zm = &s->zoom;
+	const struct q_theme *th = &s->cfg.theme;
+	if (!s->cfg.zoom_popup || !o || !s->l_notify)
+		return;
+	if (zm->pill.o && zm->pill.o != o)
+		pill_free(s);
+	const uint32_t now = aro_now_ms();
+	if (!zm->pill.tree) {
+		zm->pill.tree = wlr_scene_tree_create(s->l_notify);
+		if (!zm->pill.tree)
+			return;
+		float col[4] = { 0, 0, 0, 0 };
+		zm->pill.edge = wlr_scene_rect_create(zm->pill.tree, 1, 1, col);
+		zm->pill.bg = wlr_scene_rect_create(zm->pill.tree, 1, 1, col);
+		zm->pill.has_text = qtext_init(&zm->pill.text, zm->pill.tree, th->font);
+		if (!zm->pill.edge || !zm->pill.bg || !zm->pill.has_text) {
+			pill_free(s);
+			return;
+		}
+		zm->pill.o = o;
+		zm->pill.pct = -1;
+		zm->pill.born = now ? now : 1;
+	}
+	const int pct = (int)lround(z * 100);
+	if (pct != zm->pill.pct) {
+		char line[16];
+		snprintf(line, sizeof line, "%d%%", pct);
+		qtext_set(&zm->pill.text, line, th->ink, o->scale, 200);
+		zm->pill.pct = pct;
+	}
+	/* fading out already: back up, not born again */
+	zm->pill.changed = now;
+	wlr_output_schedule_frame(o->wlr_output);
+}
+
+static void pill_color(struct wlr_scene_rect *r, uint32_t rgba, double a)
+{
+	float c[4];
+	ui_color(rgba, c);
+	for (int i = 0; i < 4; i++)
+		c[i] *= (float)a;       /* premultiplied: every channel */
+	wlr_scene_rect_set_color(r, c);
+}
+
+static bool pill_tick(struct aro_server *s, struct aro_output *o, uint32_t now)
+{
+	struct aro_zoom *zm = &s->zoom;
+	const struct q_theme *th = &s->cfg.theme;
+	if (!zm->pill.tree || zm->pill.o != o)
+		return false;
+	const double rest = (double)(now - zm->pill.changed);
+	if (rest >= PILL_HOLD_MS + PILL_OUT_MS) {
+		pill_free(s);
+		return false;
+	}
+	const double in = clampd((double)(now - zm->pill.born) / PILL_IN_MS, 0, 1);
+	const double out = rest <= PILL_HOLD_MS ? 1.0 : 1.0 - (rest - PILL_HOLD_MS) / PILL_OUT_MS;
+	const double ein = ease(in);
+	const double a = fmin(ein, out * out);
+
+	/* a pill: the text with room round it, at the bottom middle of the usable screen */
+	const struct qtext *t = &zm->pill.text;
+	const int bw = th->border > 0 ? th->border : 1;
+	const int h = t->h + th->text_pad + 2 * bw;
+	int w = t->w + 2 * th->text_pad + h / 2 + 2 * bw;
+	if (w < h * 2)
+		w = h * 2;
+	const ly_box u = usable_area(o);
+	const int x = u.x + (u.w - w) / 2;
+	const int y = u.y + u.h - th->outer_gap - 28 - h + (int)lround((1 - ein) * PILL_LIFT);
+	wlr_scene_node_set_position(&zm->pill.tree->node, x, y);
+	wlr_scene_rect_set_size(zm->pill.edge, w, h);
+	wlr_scene_node_set_position(&zm->pill.bg->node, bw, bw);
+	wlr_scene_rect_set_size(zm->pill.bg, w - 2 * bw, h - 2 * bw);
+#ifdef ARO_EFFECTS
+	wlr_scene_rect_set_corner_radius(zm->pill.edge, h / 2);
+	wlr_scene_rect_set_corner_radius(zm->pill.bg, h / 2 - bw > 0 ? h / 2 - bw : 0);
+#endif
+	pill_color(zm->pill.edge, th->accent, a);
+	pill_color(zm->pill.bg, th->notify_bg, a);
+	qtext_move(&zm->pill.text, (w - t->w) / 2, (h - t->h) / 2);
+	if (t->node)
+		wlr_scene_buffer_set_opacity(t->node, (float)a);
+	return true;
+}
+
 static void teardown(struct aro_server *s)
 {
 	struct aro_zoom *zm = &s->zoom;
@@ -199,6 +313,8 @@ static void teardown(struct aro_server *s)
 	if (!o)
 		return;
 	const bool grabbing = zm->dragging;
+	if (zm->z < 1.0 && zm->pill.o == o)
+		pill_free(s);           /* dropped, not zoomed: nothing to say */
 	while (zm->n > 0)
 		item_remove(zm, zm->n - 1);
 	if (zm->tree)
@@ -234,6 +350,7 @@ static void set_z(struct aro_server *s, double z)
 	zm->z = z;
 	canvas_pan(s, o, (zm->ax - cx) * k, (zm->ay - cy) * k);
 	grid_alpha(o, z);
+	pill_show(s, o, z);
 	wlr_output_schedule_frame(o->wlr_output);
 }
 
@@ -247,10 +364,15 @@ static void go(struct aro_server *s, struct aro_output *o, double z, double x, d
 	if (zm->o && zm->o != o)
 		teardown(s);
 	if (!zm->o) {
-		if (z >= 1.0 || !can_zoom(s, o))
+		if (z >= 1.0 || !can_zoom(s, o)) {
+			if (z >= 1.0 && can_zoom(s, o))
+				pill_show(s, o, 1.0);   /* in as far as it goes: say so */
 			return;
+		}
 		begin(s, o);
 	}
+	if (z == zm->z)
+		pill_show(s, o, z);     /* out as far as it goes */
 	zm->ax = x;
 	zm->ay = y;
 	zm->z_from = zm->z;
@@ -426,21 +548,17 @@ static void draw(struct aro_server *s)
 		wlr_scene_node_raise_to_top(&zm->items[f].tree->node);
 }
 
-static double ease(double t)
-{
-	return 1.0 - pow(1.0 - t, 3.0);
-}
-
 bool zoom_tick(struct aro_server *s, struct aro_output *o, uint32_t now)
 {
 	struct aro_zoom *zm = &s->zoom;
+	const bool pill = pill_tick(s, o, now);
 	if (!zm->o || zm->o != o)
-		return false;
+		return pill;
 	/* the screen changed under it: back to 1 at once */
 	if (o->cur_ws != zm->ws || !ws_canvas(s, o, o->cur_ws) || s->map.shown ||
 	    overview_active(s) || fullscreen_here(s, o)) {
 		teardown(s);
-		return false;
+		return pill;
 	}
 	if (zm->anim) {
 		double t = (double)(now - zm->start) / ZOOM_MS;
@@ -454,10 +572,10 @@ bool zoom_tick(struct aro_server *s, struct aro_output *o, uint32_t now)
 	}
 	if (zm->z >= 1.0 && !zm->anim && !zm->pinching) {
 		teardown(s);
-		return false;
+		return true;            /* the pill fades on */
 	}
 	draw(s);
-	return zm->anim;
+	return zm->anim || pill;
 }
 
 static void send_done(struct wlr_surface *surface, int sx, int sy, void *data)
@@ -745,6 +863,10 @@ void zoom_view_gone(struct aro_server *s, struct aro_view *v)
 void zoom_output_gone(struct aro_server *s, struct aro_output *o)
 {
 	struct aro_zoom *zm = &s->zoom;
+	if (zm->pill.o == o) {
+		zm->pill.o = NULL;      /* no frame to schedule on a screen going away */
+		pill_free(s);
+	}
 	if (zm->o != o)
 		return;
 	/* no arranging from here: the output is on its way out */
@@ -762,6 +884,7 @@ void zoom_output_gone(struct aro_server *s, struct aro_output *o)
 void zoom_finish(struct aro_server *s)
 {
 	struct aro_zoom *zm = &s->zoom;
+	pill_free(s);
 	free(zm->items);
 	zm->items = NULL;
 	zm->n = zm->cap = 0;
