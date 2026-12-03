@@ -344,7 +344,8 @@ static bool items_load(struct aro_server *s)
 	scan_root(&sc, ARO_WALLPAPER_DIR);
 
 	/* a folder listed twice, or inside another: once each */
-	qsort(sc.f, sc.n, sizeof *sc.f, by_path);
+	if (sc.n > 1)
+		qsort(sc.f, sc.n, sizeof *sc.f, by_path);
 	int m = 0;
 	for (int i = 0; i < sc.n; i++) {
 		if (m && !strcmp(sc.f[m - 1].path, sc.f[i].path)) {

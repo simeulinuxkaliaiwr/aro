@@ -857,7 +857,7 @@ static void ov_open(struct aro_server *s)
 	ov->sel_view = NULL;
 	ov->sel_out = aro_focused_output(s);
 	ov->sel_ws = ov->sel_out ? ov->sel_out->cur_ws : 0;
-	if (s->focused && s->focused->mapped && s->focused->output == ov->sel_out &&
+	if (ov->sel_out && s->focused && s->focused->mapped && s->focused->output == ov->sel_out &&
 	    s->focused->workspace == ov->sel_out->cur_ws)
 		ov->sel_view = s->focused;
 	select_fix(s);

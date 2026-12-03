@@ -149,6 +149,10 @@ struct aro_view {
 	/* frame nodes: border, bg, ring, header, content, popups */
 	struct wlr_scene_tree *frame_tree;
 	struct wlr_scene_rect *frame;
+#ifndef ARO_EFFECTS
+	/* plain builds can't hollow a rect: frame is the top strip, these the others */
+	struct wlr_scene_rect *edge[3];
+#endif
 	struct wlr_scene_rect *bg;
 	struct wlr_scene_rect *ring;
 	struct wlr_scene_rect *header;

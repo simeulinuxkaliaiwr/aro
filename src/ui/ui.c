@@ -143,6 +143,46 @@ static ly_box place_rect(struct wlr_scene_rect *r, ly_box want, ly_box vis)
 	return got;
 }
 
+/* the border's colour, on every piece of it */
+static void border_color(struct aro_view *v, const float col[4])
+{
+	wlr_scene_rect_set_color(v->frame, col);
+#ifndef ARO_EFFECTS
+	for (int i = 0; i < 3; i++)
+		wlr_scene_rect_set_color(v->edge[i], col);
+#endif
+}
+
+/* the border over the whole frame, cut to vis; returns the part placed.
+ * SceneFX hollows the one rect (clip_border); plain builds draw four strips,
+ * or a see-through window (no_bg, window_background) showed a solid block */
+static ly_box place_border(struct aro_view *v, ly_box whole, ly_box vis)
+{
+#ifdef ARO_EFFECTS
+	return place_rect(v->frame, whole, vis);
+#else
+	const int bw = ui_frame_border(v);
+	ly_box got;
+	box_meet(whole, vis, &got);
+	const int t = bw < whole.h ? bw : whole.h;
+	place_rect(v->frame, (ly_box){ whole.x, whole.y, whole.w, t }, vis);
+	place_rect(v->edge[2], (ly_box){ whole.x, whole.y + whole.h - t, whole.w, t }, vis);
+	const int side = whole.h - 2 * t > 0 ? whole.h - 2 * t : 0;
+	place_rect(v->edge[0], (ly_box){ whole.x, whole.y + t, bw, side }, vis);
+	place_rect(v->edge[1], (ly_box){ whole.x + whole.w - bw, whole.y + t, bw, side }, vis);
+	return got;
+#endif
+}
+
+static void border_show(struct aro_view *v, bool on)
+{
+	wlr_scene_node_set_enabled(&v->frame->node, on);
+#ifndef ARO_EFFECTS
+	for (int i = 0; i < 3; i++)
+		wlr_scene_node_set_enabled(&v->edge[i]->node, on);
+#endif
+}
+
 struct paint {
 	int radius;
 	float alpha;
@@ -297,6 +337,11 @@ bool ui_frame_create(struct aro_view *v, struct wlr_scene_tree *parent)
 
 	ui_color(th->line, col);
 	v->frame = wlr_scene_rect_create(v->frame_tree, 1, 1, col);
+#ifndef ARO_EFFECTS
+	for (int i = 0; i < 3; i++)
+		if (!(v->edge[i] = wlr_scene_rect_create(v->frame_tree, 1, 1, col)))
+			return false;
+#endif
 
 	ui_color(th->frame, col);
 	v->bg = wlr_scene_rect_create(v->frame_tree, 1, 1, col);
@@ -357,7 +402,7 @@ static void frame_paint(struct aro_view *v, bool focused)
 	float col[4];
 
 	color_faded(focused ? th->accent : th->line, a, col);
-	wlr_scene_rect_set_color(v->frame, col);
+	border_color(v, col);
 	/* no_bg: a round or see-through window shows what is behind it */
 	color_faded(frame_bg(v, focused), v->no_bg ? 0 : a, col);
 	wlr_scene_rect_set_color(v->bg, col);
@@ -470,7 +515,7 @@ static void reveal_paint(struct aro_view *v, const struct reveal *rv, int ir, bo
 	float col[4], sheet[4], bg[4];
 
 	color_faded(focused ? th->accent : th->line, s, col);
-	wlr_scene_rect_set_color(v->frame, col);
+	border_color(v, col);
 	/* solid in the header's colour, turning into window_background as the window arrives */
 	color_faded(focused ? th->frame_on : th->frame, s, sheet);
 	color_faded(frame_bg(v, focused), v->no_bg ? 0 : a, bg);
@@ -491,7 +536,7 @@ static void reveal_paint(struct aro_view *v, const struct reveal *rv, int ir, bo
 /* hide chrome in fullscreen */
 void ui_frame_fullscreen(struct aro_view *v, bool fullscreen)
 {
-	wlr_scene_node_set_enabled(&v->frame->node, !fullscreen);
+	border_show(v, !fullscreen);
 	wlr_scene_node_set_enabled(&v->bg->node, !fullscreen);
 	wlr_scene_node_set_enabled(&v->header->node, !fullscreen);
 	if (fullscreen)
@@ -593,7 +638,7 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 		box_meet(vis, rv.box, &vis);
 	const int ir = rev ? (rv.radius - bw > 0 ? rv.radius - bw : 0) : inner_radius(v);
 
-	ly_box border = place_rect(v->frame, (ly_box){ 0, 0, b.w, b.h }, vis);
+	ly_box border = place_border(v, (ly_box){ 0, 0, b.w, b.h }, vis);
 	if (rev)
 		set_radius(v->frame, rv.radius);
 #ifdef ARO_EFFECTS
