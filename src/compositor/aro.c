@@ -1684,6 +1684,8 @@ void view_unmap(struct wl_listener *l, void *data)
 	overview_rebuild(s);
 	map_view_gone(s, v);
 	zoom_view_gone(s, v);
+	if (s->ffm_under == v)
+		s->ffm_under = NULL;
 
 	/* drop tiled resize grab if windows close */
 	if (s->cursor_mode == ARO_CURSOR_RESIZE_TILE)

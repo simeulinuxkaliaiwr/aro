@@ -910,6 +910,40 @@ client click right 640 400
 wait_for "$T/hold2.out" "1 windows open" && ok "sweep_new: another button lets it open as usual" \
 	|| bad "sweep_new: another button lets it open as usual"
 wait "$CH"
+# a small window swept over a big one opens on top, focused, and stays there when the
+# pointer (left on the box's far corner, just outside it) moves over the big one
+config "layout = canvas" "sweep_new = always" "focus_follows_mouse = true"
+sleep 0.3
+client window 1 12 sub > "$T/big.out" 2>&1 &
+CB=$!
+sleep 0.6
+client click left 100 100 1180 650
+if wait_for "$T/big.out" "1 windows open"; then
+	sleep 0.4
+	client window 1 6 patient > "$T/small.out" 2>&1 &
+	CH=$!
+	sleep 0.6
+	client click left 450 250 750 450
+	if wait_for "$T/small.out" "1 windows open"; then
+		sleep 0.5
+		client click down 750 450; sleep 0.2      # a motion there, as any hand makes
+		client click down 760 460; sleep 0.4
+		small=$(ctl -j windows | grep -o '"id":[0-9]*,[^}]*"width":300,"height":200' | grep -o '^"id":[0-9]*' | cut -d: -f2)
+		if command -v grim > /dev/null; then
+			px=$(env -i XDG_RUNTIME_DIR="$T/run" WAYLAND_DISPLAY=wayland-0 \
+				grim -g "600,350 1x1" -t ppm - 2>/dev/null | tail -c 3 | od -An -tx1 | tr -d ' \n')
+		else
+			px=203040
+		fi
+		[ -n "$small" ] && [ "$(focus_id)" = "$small" ] && [ "$px" = 203040 ] \
+			&& ok "sweep_new: a window swept over a bigger one stays on top, focused" \
+			|| bad "sweep_new: a window swept over a bigger one stays on top, focused (focus $(focus_id), small '$small', pixel $px)"
+	else
+		bad "sweep_new: the small window over the big one opens"
+	fi
+	wait "$CH"
+fi
+wait "$CB"
 config "layout = canvas" "sweep_new = canvas" "rule = app_id:aro-test no_sweep"
 sleep 0.3
 client window 1 1 > "$T/hold3.out" 2>&1 &

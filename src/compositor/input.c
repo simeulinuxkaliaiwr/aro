@@ -530,11 +530,14 @@ void pointer_motion_common(struct aro_server *s, uint32_t time)
 			s->focused_output = po;
 			ipc_notify(s);  /* subscribers hear "monitor focus" */
 		}
-		if (v && v != s->focused)
+		/* only on entering a window: a window that opened, or was focused by a key,
+		 * keeps the focus while the pointer stays where it was (a swept window
+		 * drawn over a big one would otherwise lose it, and be covered, at the
+		 * first motion over its neighbour) */
+		if (v && v != s->ffm_under && v != s->focused)
 			aro_focus(s, v);
-	} else {
-		(void)v;
 	}
+	s->ffm_under = v;
 
 	/* keep pointer grab during button hold */
 	if (s->seat->pointer_state.button_count > 0 &&

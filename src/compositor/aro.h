@@ -390,6 +390,8 @@ struct aro_server {
 	struct aro_touch touch;         /* touch.c */
 	uint32_t mouse_binds_held;      /* buttons whose release is ours: bit n is BTN_MOUSE + n */
 	bool warping;                   /* aro is moving the pointer, focus-follows-mouse holds off */
+	struct aro_view *ffm_under;     /* the window the pointer was last over: focus follows
+	                                 * the mouse into another one, not on every motion */
 	struct wl_listener new_kb_inhibitor;
 	struct wl_list kb_inhibitors;
 	struct wl_listener extws_commit;
