@@ -829,6 +829,47 @@ static bool on_desktop(struct aro_server *s)
 	return ls && ls->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
 }
 
+/* the held keys, as binds compare them; desktop+ added over the empty desktop */
+static uint32_t bind_mods(struct aro_server *s)
+{
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+	uint32_t mods = kb ? wlr_keyboard_get_modifiers(kb) : 0;
+	mods &= WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO;
+	if (on_desktop(s))
+		mods |= Q_MOD_DESKTOP;
+	return mods;
+}
+
+/* the bind for button (a BTN_* or Q_WHEEL_*) with the keys held now: a desktop+ one
+ * first where it applies, then a plain one, which works there too; NULL: none */
+static const struct q_bind *button_bind(struct aro_server *s, uint32_t button)
+{
+	const uint32_t mods = bind_mods(s);
+	for (int pass = 0; pass < 2; pass++) {
+		const uint32_t want = pass ? mods & ~Q_MOD_DESKTOP : mods;
+		if (pass && want == mods)
+			break;
+		for (int i = 0; i < s->cfg.nbinds; i++) {
+			const struct q_bind *b = &s->cfg.binds[i];
+			if (b->button == button && b->mods == want)
+				return b;
+		}
+	}
+	return NULL;
+}
+
+/* the canvas under the pointer, when `pan, drag` is bound to button with these keys */
+struct aro_output *canvas_drag_bound(struct aro_server *s, uint32_t button)
+{
+	if (aro_locked(s) || shortcuts_inhibited(s))
+		return NULL;
+	const struct q_bind *b = button_bind(s, button);
+	struct aro_output *o = output_at(s, s->cursor->x, s->cursor->y);
+	if (!b || b->action != Q_PAN || b->num != -3 || !o || !ws_canvas(s, o, o->cur_ws))
+		return NULL;
+	return o;
+}
+
 /* a bound mouse button runs its action; neither press nor release reaches the app */
 static bool mouse_bind(struct aro_server *s, struct wlr_pointer_button_event *ev)
 {
@@ -842,27 +883,22 @@ static bool mouse_bind(struct aro_server *s, struct wlr_pointer_button_event *ev
 	if (!bit || aro_locked(s) || shortcuts_inhibited(s))
 		return false;
 
-	struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
-	uint32_t mods = kb ? wlr_keyboard_get_modifiers(kb) : 0;
-	mods &= WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO;
-	/* desktop+ binds: only over the empty desktop, which the wallpaper counts as */
-	if (on_desktop(s))
-		mods |= Q_MOD_DESKTOP;
-	/* a desktop+ bind first, where it applies; then a plain one, which works there too */
-	for (int pass = 0; pass < 2; pass++) {
-		const uint32_t want = pass ? mods & ~Q_MOD_DESKTOP : mods;
-		if (pass && want == mods)
-			break;
-		for (int i = 0; i < s->cfg.nbinds; i++) {
-			const struct q_bind *b = &s->cfg.binds[i];
-			if (b->button == ev->button && b->mods == want) {
-				s->mouse_binds_held |= bit;
-				run_action(s, b);
-				return true;
-			}
-		}
+	const struct q_bind *b = button_bind(s, ev->button);
+	if (!b)
+		return false;
+	if (b->action == Q_PAN && b->num == -3) {
+		/* pan, drag: the plane under the pointer follows it, over windows too;
+		 * off a canvas the button does what it would unbound */
+		struct aro_output *o = canvas_drag_bound(s, ev->button);
+		if (!o || s->cursor_mode != ARO_CURSOR_PASSTHROUGH)
+			return false;
+		canvas_pan_begin(s, o);         /* the release ends the grab, and clears the bit */
+		s->mouse_binds_held |= bit;
+		return true;
 	}
-	return false;
+	s->mouse_binds_held |= bit;
+	run_action(s, b);
+	return true;
 }
 
 void cursor_button(struct wl_listener *l, void *data)
@@ -936,6 +972,9 @@ void cursor_button(struct wl_listener *l, void *data)
 		if (s->seat->pointer_state.button_count > 0)
 			wlr_seat_pointer_notify_button(s->seat, ev->time_msec,
 			                               ev->button, ev->state);
+		/* a grab a mouse bind began (pan, drag) is over with its button */
+		if (ev->button >= BTN_MOUSE && ev->button < BTN_MOUSE + 32)
+			s->mouse_binds_held &= ~(1u << (ev->button - BTN_MOUSE));
 		grab_end(s);
 		return;
 	}
@@ -1131,6 +1170,23 @@ void cursor_axis(struct wl_listener *l, void *data)
 		zoom_pointer_axis(s, ev->orientation == WL_POINTER_AXIS_HORIZONTAL_SCROLL, ev->delta,
 		                  ev->source == WL_POINTER_AXIS_SOURCE_FINGER);
 		return;
+	}
+	/* a bound wheel: zoom about the pointer on a canvas; any other action once a notch */
+	if (!aro_locked(s) && s->cursor_mode == ARO_CURSOR_PASSTHROUGH &&
+	    ev->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL && ev->delta != 0 &&
+	    ev->source != WL_POINTER_AXIS_SOURCE_FINGER && !shortcuts_inhibited(s)) {
+		const struct q_bind *b = button_bind(s, ev->delta < 0 ? Q_WHEEL_UP : Q_WHEEL_DOWN);
+		struct aro_output *po = output_at(s, s->cursor->x, s->cursor->y);
+		if (b && b->action == Q_ZOOM && (b->num == 1 || b->num == -1)) {
+			if (po && ws_canvas(s, po, po->cur_ws)) {
+				zoom_by(s, po, pow(1.12, fabs(ev->delta) / 15.0 * b->num),
+				        s->cursor->x, s->cursor->y);
+				return;
+			}
+		} else if (b) {
+			run_action(s, b);
+			return;
+		}
 	}
 	/* layout = canvas: mod and the wheel zoom, over windows too */
 	if (!aro_locked(s) && s->cursor_mode == ARO_CURSOR_PASSTHROUGH &&

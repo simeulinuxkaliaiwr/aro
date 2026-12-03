@@ -611,12 +611,23 @@ or a mouse button:
 .BR mouse_middle ,
 .B mouse_back
 or
-.BR mouse_forward .
+.BR mouse_forward ;
+or the wheel:
+.B wheel_up
+or
+.BR wheel_down ,
+whose action runs once a notch (bound to
+.BR "zoom in" " or " "zoom out" ,
+on a canvas, it zooms about the pointer).
 A bound mouse button runs its action and the app under the pointer sees
 neither the press nor the release; such bindings take precedence over
 .B mod+drag
 and
 .BR mod+right-drag .
+Bound to
+.BR "pan drag" ,
+a button drags the plane of a canvas workspace while held, from anywhere,
+over windows too; off a canvas it does what it would unbound.
 With
 .B desktop+
 in front, a mouse binding acts only on a click on the empty desktop (the
@@ -650,11 +661,15 @@ Dialogs do not take the box: they belong with their parent window.
 .BR focus ", " move ", " resize " " left | right | up | down
 Across monitors too, by the same rule.
 .TP
-.BR pan " " left | right | up | down | home | center
+.BR pan " " left | right | up | down | home | center | drag
 On a
 .B canvas
 workspace, fly the camera a third of the screen that way, back where it
 started, or so the focused window sits in the middle.
+.B drag
+is for a mouse binding: the plane follows the pointer while the button is
+held, wherever it went down (default
+.BR mod+ctrl+mouse_left ).
 .TP
 .BR zoom " " in | out | reset | toggle
 On a
@@ -663,8 +678,10 @@ workspace, step the camera nearer or further from the plane, about the
 middle of the screen; back to the plane at its own size; or far enough
 back to see every window, and again back in. Zoomed out, windows are
 live copies: a click on one comes back in to it, a drag carries it, a
-drag on the empty plane pans. The wheel with mod, or any wheel once zoomed
-out, and a touchpad pinch zoom about the pointer.
+drag on the empty plane pans. The wheel with mod, any wheel once zoomed
+out, a wheel bound to zoom (default
+.BR mod+ctrl+wheel_up / wheel_down )
+and a touchpad pinch zoom about the pointer.
 .TP
 .B maximize
 On a

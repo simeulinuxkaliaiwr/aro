@@ -879,6 +879,34 @@ if wait_for "$T/zoom.out" "2 windows open"; then
 	ctl dispatch zoom out > /dev/null; sleep 0.4
 	client click right 40 600; sleep 0.5
 	[ -z "$(zoom)" ] && ok "zoom: a right click comes back in" || bad "zoom: a right click comes back in ($(zoom))"
+	# mod+ctrl (the default pan, drag and wheel binds): a drag that starts on a window moves
+	# the view, the window keeps its place on the plane; the wheel zooms
+	if command -v wtype > /dev/null; then
+		keys() { env -i PATH="$PATH" XDG_RUNTIME_DIR="$T/run" WAYLAND_DISPLAY=wayland-0 \
+			wtype -M logo -M ctrl -s "$1" -m ctrl -m logo; }
+		ctl dispatch pan center > /dev/null; sleep 0.6
+		read a0x a0y _ _ <<< "$(cgeo "$A")"
+		read b0x b0y _ _ <<< "$(cgeo "$B")"
+		keys 1500 & KP=$!
+		sleep 0.4
+		client click left $((b0x + 100)) $((b0y + 100)) $((b0x + 300)) $((b0y + 150)); sleep 0.3
+		wait "$KP"; sleep 1.2
+		read a1x a1y _ _ <<< "$(cgeo "$A")"
+		read b1x b1y _ _ <<< "$(cgeo "$B")"
+		[ $((b1x - b0x)) -ge 150 ] && [ $((b1x - b0x)) = $((a1x - a0x)) ] && [ $((b1y - b0y)) = $((a1y - a0y)) ] \
+			&& ok "pan, drag: mod+ctrl drag on a window moves the view, not the window ($((b1x - b0x)),$((b1y - b0y)))" \
+			|| bad "pan, drag: mod+ctrl drag on a window moves the view, not the window (A +$((a1x - a0x)),$((a1y - a0y)) B +$((b1x - b0x)),$((b1y - b0y)))"
+		keys 1000 & KP=$!
+		sleep 0.4
+		client click down $((b1x + 50)) $((b1y + 50)); sleep 0.5
+		wait "$KP"
+		zw=$(zoom)
+		awk -v z="$zw" 'BEGIN { exit !(z > 0.8 && z < 0.95) }' && ok "zoom: mod+ctrl and the wheel zoom ($zw)" \
+			|| bad "zoom: mod+ctrl and the wheel zoom ('$zw')"
+		ctl dispatch zoom reset > /dev/null; sleep 0.4
+	else
+		echo "skip  pan, drag and mod+ctrl wheel (no wtype)"
+	fi
 	alive
 fi
 pkill -P "$CC" 2> /dev/null; kill "$CC" 2> /dev/null; wait "$CC" 2> /dev/null

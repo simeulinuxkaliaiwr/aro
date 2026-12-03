@@ -134,11 +134,20 @@ static bool bind_add(struct aro_config *c, uint32_t mods, xkb_keysym_t sym,
 	return true;
 }
 
+/* a default mouse bind */
+static void button_add(struct aro_config *c, uint32_t mods, uint32_t button,
+                       enum q_action action, int num)
+{
+	if (bind_add(c, mods, XKB_KEY_NoSymbol, action, num, NULL))
+		c->binds[c->nbinds - 1].button = button;
+}
+
 /* parse "mod+shift+h" into mods + level-0 keysym */
 static const struct { const char *name; uint32_t button; } mouse_buttons[] = {
 	{ "mouse_left", BTN_LEFT }, { "mouse_right", BTN_RIGHT },
 	{ "mouse_middle", BTN_MIDDLE }, { "mouse_back", BTN_SIDE },
 	{ "mouse_forward", BTN_EXTRA },
+	{ "wheel_up", Q_WHEEL_UP }, { "wheel_down", Q_WHEEL_DOWN },
 };
 
 static bool parse_combo(struct aro_config *c, char *spec,
@@ -238,6 +247,8 @@ bool config_parse_action(const char *name, const char *arg,
 			*num = -1;
 		else if (arg && !strcasecmp(arg, "center"))
 			*num = -2;
+		else if (arg && !strcasecmp(arg, "drag"))
+			*num = -3;
 		else if (!arg || !parse_edge(arg, num))
 			return false;
 		*action = Q_PAN;
@@ -443,6 +454,10 @@ static void install_default_binds(struct aro_config *c)
 	bind_add(c, M | C, XKB_KEY_minus, Q_ZOOM, -1, NULL);
 	bind_add(c, M | C, XKB_KEY_0, Q_ZOOM, 0, NULL);
 	bind_add(c, M, XKB_KEY_z, Q_ZOOM, 2, NULL);
+	/* on a canvas: mod+ctrl drags the plane from anywhere, and its wheel zooms about the pointer */
+	button_add(c, M | C, BTN_LEFT, Q_PAN, -3);
+	button_add(c, M | C, Q_WHEEL_UP, Q_ZOOM, 1);
+	button_add(c, M | C, Q_WHEEL_DOWN, Q_ZOOM, -1);
 
 	const xkb_keysym_t hjkl[4] = {
 		XKB_KEY_h, XKB_KEY_j, XKB_KEY_k, XKB_KEY_l,

@@ -312,6 +312,9 @@ resize_step = 0.04          # resize amount per keypress
 # a combo can end in a mouse button instead of a key:
 #   mouse_left, mouse_right, mouse_middle, mouse_back, mouse_forward
 #   bind = mod+mouse_back, workspace, 1
+# or the wheel, wheel_up and wheel_down (the action runs once a notch;
+# zoom in|out there zooms a canvas about the pointer):
+#   bind = mod+ctrl+wheel_down, zoom, out
 # with desktop+ it only acts on a click on the empty desktop (the wallpaper
 # counts; windows and panels keep their clicks), as lilith opens a terminal:
 #   bind = desktop+mouse_right, spawn, foot
@@ -333,8 +336,9 @@ resize_step = 0.04          # resize amount per keypress
 #          maximize (layout = scroll: the column fills the screen, or goes back;
 #                   a floating window, every window on a canvas, the same)
 #          width next|prev   (layout = scroll: the next preset column width)
-#          pan left|right|up|down|home|center   (layout = canvas: the camera a third
-#                   of the screen that way, back where it started, or onto the focused window)
+#          pan left|right|up|down|home|center|drag   (layout = canvas: the camera a third
+#                   of the screen that way, back where it started, or onto the focused window;
+#                   drag, on a mouse button, drags the plane from anywhere, over windows too)
 #          zoom in|out|reset|toggle   (layout = canvas: the camera a step nearer or
 #                   further, back to 1, or far enough to see every window and back)
 #          workspace|sendto 1..32
@@ -386,6 +390,9 @@ bind = mod+ctrl+equal, zoom, in
 bind = mod+ctrl+minus, zoom, out
 bind = mod+ctrl+0, zoom, reset
 bind = mod+z, zoom, toggle
+bind = mod+ctrl+mouse_left, pan, drag
+bind = mod+ctrl+wheel_up, zoom, in
+bind = mod+ctrl+wheel_down, zoom, out
 bind = mod+1, workspace, 1
 bind = mod+2, workspace, 2
 bind = mod+3, workspace, 3

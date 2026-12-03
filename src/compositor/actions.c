@@ -363,6 +363,8 @@ void run_action(struct aro_server *s, const struct q_bind *b)
 		sweep_start(s, b->arg);
 		return;
 	case Q_PAN:
+		if (b->num == -3)
+			return;         /* pan, drag: a mouse bind's, run where the button goes down */
 		if (b->num == -2)
 			canvas_center(s, f);
 		else

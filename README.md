@@ -38,8 +38,10 @@
   the windows tile again. `mod+o` there is a map of the plane: live cards
   joined by soft lines; drag or scroll it like the canvas, click to go anywhere.
   The camera zooms too: `mod+ctrl+minus` / `mod+ctrl+equal` step back and
-  in, `mod+z` stands back far enough to see every window, mod+wheel or a
-  pinch zoom about the pointer. Zoomed out, windows stay live (the
+  in, `mod+z` stands back far enough to see every window, mod+wheel,
+  mod+ctrl+wheel or a pinch zoom about the pointer, and mod+ctrl+drag
+  moves the view from anywhere, over windows too (`pan, drag` on any
+  mouse button, `zoom` on `wheel_up` / `wheel_down`). Zoomed out, windows stay live (the
   focused one keeps the keyboard); click one to come back in to it, drag
   one to move it, drag the empty plane to look around.
 - **Draw where a window opens.** `mod+shift+Return` turns the cursor into a
@@ -336,8 +338,8 @@ replaces this table entirely.
 | `mod+drag` | move; a tiled window tears out of the tree |
 | `mod+right-drag` | resize |
 | drag a header / a border | move / resize, no modifier |
-| `mod+shift+drag` | canvas: pan from anywhere, over windows too |
-| `mod+wheel` / pinch | canvas: zoom about the pointer (a pinch over an app is the app's, unless mod is held) |
+| `mod+shift+drag` / `mod+ctrl+drag` | canvas: pan from anywhere, over windows too |
+| `mod+wheel` / `mod+ctrl+wheel` / pinch | canvas: zoom about the pointer (a pinch over an app is the app's, unless mod is held) |
 | `mod+m` / `mod+o` | maximize (a column, or a floating window) / overview, a map on a canvas |
 
 Mouse binds can carry `desktop+`, acting only on a click on the empty

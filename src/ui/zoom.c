@@ -548,7 +548,7 @@ void zoom_pointer_motion(struct aro_server *s, double x, double y)
 		if (!zm->dragging)
 			wlr_cursor_set_xcursor(s->cursor, s->xcursor_mgr, "default");
 	}
-	if (zm->pressed && zm->button == BTN_LEFT && !zm->dragging &&
+	if (zm->pressed && !zm->dragging &&
 	    (fabs(x - zm->press_x) > ZOOM_DRAG || fabs(y - zm->press_y) > ZOOM_DRAG)) {
 		zm->dragging = true;
 		zm->last_x = zm->press_x;
@@ -589,17 +589,19 @@ void zoom_pointer_button(struct aro_server *s, uint32_t button, bool pressed)
 	if (pressed) {
 		if (zm->pressed)
 			return;
-		if (button == BTN_RIGHT) {
+		const bool drag_bound = canvas_drag_bound(s, button) != NULL;
+		if (button == BTN_RIGHT && !drag_bound) {
 			go(s, o, 1.0, x, y);    /* come back in, there */
 			return;
 		}
-		if (button != BTN_LEFT)
+		if (button != BTN_LEFT && !drag_bound)
 			return;
 		zm->pressed = true;
 		zm->button = button;
 		zm->press_x = x;
 		zm->press_y = y;
-		zm->held = view_under(s, x, y);
+		/* a press `pan, drag` is bound to drags the plane, over a window too */
+		zm->held = drag_bound ? NULL : view_under(s, x, y);
 		return;
 	}
 	if (!zm->pressed || button != zm->button)
@@ -613,6 +615,8 @@ void zoom_pointer_button(struct aro_server *s, uint32_t button, bool pressed)
 		aro_arrange(s);         /* the carried window tells its app where it is */
 		return;
 	}
+	if (zm->button != BTN_LEFT)
+		return;                 /* a pan-drag button let go where it went down */
 	if (held && on_this_plane(zm, held))
 		pick(s, held, x, y);
 	else

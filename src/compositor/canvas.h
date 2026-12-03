@@ -39,6 +39,8 @@ bool canvas_tick(struct aro_server *s, struct aro_output *o, uint32_t now);
 /* the empty desktop of a canvas workspace under the cursor, or NULL;
  * surface is what view_at found there */
 struct aro_output *canvas_under_cursor(struct aro_server *s, struct wlr_surface *surface);
+/* the canvas under the pointer when `pan, drag` is bound to button with the keys held, or NULL */
+struct aro_output *canvas_drag_bound(struct aro_server *s, uint32_t button);
 /* dragging the desktop */
 void canvas_pan_begin(struct aro_server *s, struct aro_output *o);
 void canvas_pan_motion(struct aro_server *s);

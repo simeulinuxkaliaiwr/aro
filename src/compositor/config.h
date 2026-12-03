@@ -74,12 +74,17 @@ enum q_action {
 	Q_TAB,          /* num: +1 next tab, -1 previous */
 	Q_WALLPAPERS,   /* the wallpaper picker */
 	Q_SWEEP,        /* draw a box for the next window; arg: shell command or NULL */
-	Q_PAN,          /* layout = canvas, num: ly_edge, -1 home, -2 the focused window to the middle */
+	Q_PAN,          /* layout = canvas, num: ly_edge, -1 home, -2 the focused window to the middle,
+	                 * -3 (a mouse bind) drag the plane from anywhere, over windows too */
 	Q_ZOOM,         /* layout = canvas, num: +1 in, -1 out, 0 back to 1, 2 all in view or back */
 };
 
 /* a mouse bind with `desktop+`: only a click on the empty desktop (the wallpaper counts) */
 #define Q_MOD_DESKTOP (1u << 30)
+
+/* the wheel as bind "buttons", past every BTN_* code */
+#define Q_WHEEL_UP   0x10001u
+#define Q_WHEEL_DOWN 0x10002u
 
 struct q_bind {
 	uint32_t mods;          /* WLR_MODIFIER_*, with `mod` already resolved; Q_MOD_DESKTOP too */
