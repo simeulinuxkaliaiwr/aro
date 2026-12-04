@@ -384,7 +384,7 @@ static void view_json(struct req *r, struct aro_view *v)
 	sb_json_str(b, v->output ? v->output->wlr_output->name : NULL);
 	sb_printf(b, ",\"workspace\":%d,\"state\":\"%s\","
 	          "\"floating\":%s,\"sticky\":%s,\"fullscreen\":%s,\"focused\":%s,"
-	          "\"visible\":%s,\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d}",
+	          "\"visible\":%s,\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d",
 	          v->workspace + 1, view_state(v),
 	          v->floating ? "true" : "false",
 	          v->sticky ? "true" : "false",
@@ -393,6 +393,12 @@ static void view_json(struct req *r, struct aro_view *v)
 	          v->output && !v->stashed && !view_tab_hidden(v) && v->workspace == v->output->cur_ws
 	              ? "true" : "false",
 	          box.x, box.y, box.w, box.h);
+	/* on a canvas: where it sits on the plane, which panning never changes */
+	if (view_on_plane(v))
+		sb_printf(b, ",\"plane\":true,\"plane_x\":%d,\"plane_y\":%d}",
+		          box.x + v->output->cam.ix[v->workspace], box.y + v->output->cam.iy[v->workspace]);
+	else
+		sb_puts(b, ",\"plane\":false}");
 }
 
 /* the fields a text row shows, cleaned and formatted */
