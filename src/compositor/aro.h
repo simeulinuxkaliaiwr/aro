@@ -121,6 +121,7 @@ struct aro_view {
 	bool stashed;           /* a scratchpad window while hidden */
 	struct aro_group *group;        /* tabbed with others in one tile; NULL alone */
 	bool no_border, no_header, no_radius;   /* from rules */
+	uint8_t cut;                    /* edges cut at the screen's edge (UI_CUT_*): no round corners there */
 	bool no_bg;                             /* from rules: nothing behind the window */
 	double rule_opacity[2]; /* focused, unfocused; 0: the config's */
 	float ws_fade;          /* workspace_slide = shared: how far faded out (0 shown) */
@@ -624,6 +625,8 @@ int ui_frame_tab_at(struct aro_view *v, double lx, double ly);
 bool ui_frame_in_header(struct aro_view *v, double lx, double ly);
 void ui_frame_retheme(struct aro_view *v);
 void ui_color(uint32_t rgba, float out[4]);
+/* edges of a window cut at the screen's edge (aro_view.cut) */
+enum { UI_CUT_LEFT = 1, UI_CUT_RIGHT = 2, UI_CUT_TOP = 4, UI_CUT_BOTTOM = 8 };
 #ifdef ARO_EFFECTS
 /* the corners of whole that vis still shows get radius; the ones cut off, none */
 struct fx_corner_radii ui_cut_radii(ly_box whole, ly_box vis, int radius);

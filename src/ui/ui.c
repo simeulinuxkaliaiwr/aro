@@ -188,6 +188,7 @@ struct paint {
 	float alpha;
 	bool header;          /* a header sits on the content's top edge: those corners stay square */
 	ly_box whole;         /* the biggest buffer, the window's own surface */
+	uint8_t cut;          /* UI_CUT_*: edges cut at the screen's edge */
 };
 
 static ly_box buffer_box(struct wlr_scene_buffer *buffer, int sx, int sy)
@@ -215,8 +216,9 @@ static void paint_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *
 	/* round only the corners this buffer shares with the window: a subsurface in the
 	 * middle (a video, a GL area) stays square, and so does the top under a header */
 	ly_box b = buffer_box(buffer, sx, sy), w = p->whole;
-	const bool left = b.x <= w.x, right = b.x + b.w >= w.x + w.w;
-	const bool top = b.y <= w.y && !p->header, bottom = b.y + b.h >= w.y + w.h;
+	/* an edge cut at the screen's edge isn't the window's edge: square there */
+	const bool left = b.x <= w.x && !(p->cut & UI_CUT_LEFT), right = b.x + b.w >= w.x + w.w && !(p->cut & UI_CUT_RIGHT);
+	const bool top = b.y <= w.y && !p->header && !(p->cut & UI_CUT_TOP), bottom = b.y + b.h >= w.y + w.h && !(p->cut & UI_CUT_BOTTOM);
 	const int r = p->radius;
 	wlr_scene_buffer_set_corner_radii(buffer, corner_radii_new(top && left ? r : 0, top && right ? r : 0,
 	                                                           bottom && right ? r : 0, bottom && left ? r : 0));
@@ -228,7 +230,7 @@ static void paint_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *
 
 static void paint_content_as(struct aro_view *v, float alpha, int radius, bool header)
 {
-	struct paint p = { radius, alpha, header, { 0 } };
+	struct paint p = { radius, alpha, header, { 0 }, v->cut };
 	wlr_scene_node_for_each_buffer(&v->content->node, find_whole, &p);
 	wlr_scene_node_for_each_buffer(&v->content->node, paint_buffer, &p);
 }
@@ -236,7 +238,7 @@ static void paint_content_as(struct aro_view *v, float alpha, int radius, bool h
 static void paint_content(struct aro_view *v, float alpha)
 {
 	struct paint p = { v->fullscreen ? 0 : inner_radius(v), alpha,
-	                   !v->fullscreen && frame_header(v) > 0, { 0 } };
+	                   !v->fullscreen && frame_header(v) > 0, { 0 }, v->fullscreen ? 0 : v->cut };
 	wlr_scene_node_for_each_buffer(&v->content->node, find_whole, &p);
 	wlr_scene_node_for_each_buffer(&v->content->node, paint_buffer, &p);
 }
@@ -643,6 +645,12 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 		set_radius(v->frame, rv.radius);
 #ifdef ARO_EFFECTS
 	place_blur(v, border, rev ? rv.radius : ui_frame_radius(v));
+	if (!rev) {
+		/* cut at the screen's edge: only the corners still showing are round */
+		const struct fx_corner_radii fr = ui_cut_radii((ly_box){ 0, 0, b.w, b.h }, border, ui_frame_radius(v));
+		wlr_scene_rect_set_corner_radii(v->frame, fr);
+		wlr_scene_blur_set_corner_radii(v->blur, fr);
+	}
 #endif
 	/* behind a see-through header is the blur, not the window background;
 	 * while it opens the sheet is solid under all of it */
@@ -655,7 +663,17 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 		wlr_scene_rect_set_corner_radii(v->header, corner_radii_new(ir, ir, 0, 0));
 	}
 #endif
-	place_rect(v->bg, (ly_box){ bw, bw + under, inner_w, inner_h - under }, vis);
+	const ly_box bgwant = { bw, bw + under, inner_w, inner_h - under };
+	const ly_box bggot = place_rect(v->bg, bgwant, vis);
+	(void)bggot;
+#ifdef ARO_EFFECTS
+	if (!rev && cut) {
+		struct fx_corner_radii br = ui_cut_radii(bgwant, bggot, ir);
+		if (glass)
+			br.top_left = br.top_right = 0;
+		wlr_scene_rect_set_corner_radii(v->bg, br);
+	}
+#endif
 	/* the ring runs along the straight part of the top edge: square, it stuck out past the round corners */
 	const int rr = inner_radius(v) < inner_w / 2 ? inner_radius(v) : inner_w / 2;
 	place_rect(v->ring, (ly_box){ bw + rr, bw, inner_w - 2 * rr > 0 ? inner_w - 2 * rr : 1, 1 }, vis);
@@ -679,7 +697,16 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 		wlr_scene_node_set_position(&v->icon->node, bw + th->text_pad, bw + (hh - isz) / 2);
 	}
 	const ly_box hwant = { bw, bw, inner_w, hh < inner_h ? hh : inner_h };
-	place_gloss(v, hwant, place_rect(v->header, hwant, vis), hh > 0);
+	const ly_box hgot = place_rect(v->header, hwant, vis);
+	place_gloss(v, hwant, hgot, hh > 0);
+#ifdef ARO_EFFECTS
+	if (!rev && cut) {
+		struct fx_corner_radii hr = ui_cut_radii(hwant, hgot, ir);
+		hr.bottom_left = hr.bottom_right = 0;
+		wlr_scene_rect_set_corner_radii(v->header, hr);
+		wlr_scene_buffer_set_corner_radii(v->gloss, hr);
+	}
+#endif
 
 	ly_box cb;
 	ui_frame_content_box(v, b, &cb);
@@ -715,6 +742,13 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 	if (v->surface_tree && any)
 		wlr_scene_subsurface_tree_set_clip(&v->surface_tree->node,
 			&(struct wlr_box){ shown.x, shown.y, shown.w, shown.h });
+	/* which of the content's edges the screen cuts: those corners stay square (paint_buffer) */
+	const uint8_t was = v->cut;
+	v->cut = !any || rev ? 0 :
+		(shown.x > g.x ? UI_CUT_LEFT : 0) | (shown.x + shown.w < g.x + cw ? UI_CUT_RIGHT : 0) |
+		(shown.y > g.y ? UI_CUT_TOP : 0) | (shown.y + shown.h < g.y + ch ? UI_CUT_BOTTOM : 0);
+	if (v->cut != was && !rev)
+		ui_frame_clip_content(v);
 
 	/* don't re-render title every frame */
 	qtext_move(&v->title, title_x(v), bw + (hh - v->title.h) / 2);
