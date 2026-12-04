@@ -20,7 +20,9 @@
 
 #include "ipc.h"
 #include "aro.h"
+#include "canvas.h"
 #include "config.h"
+#include "core.h"
 #include "logfile.h"
 
 #include <ctype.h>
@@ -640,6 +642,102 @@ static void cmd_log(struct req *r)
 	}
 }
 
+/* ── camera ────────────────────────────────────────────────────────────── */
+
+/* a window's box on its plane: screen coordinates plus the camera, so panning
+ * leaves it where it is (off a canvas, just the screen box) */
+static ly_box plane_box(struct aro_view *v, bool *on_plane)
+{
+	ly_box b = aro_view_box(v);
+	*on_plane = view_on_plane(v);
+	if (*on_plane) {
+		b.x += v->output->cam.ix[v->workspace];
+		b.y += v->output->cam.iy[v->workspace];
+	}
+	return b;
+}
+
+/* the middle of o's usable screen, output-local: what a zoom shrinks toward */
+static void cam_middle(struct aro_output *o, int *cx, int *cy)
+{
+	const ly_box u = usable_area(o);
+	*cx = u.x - o->box.x + u.w / 2;
+	*cy = u.y - o->box.y + u.h / 2;
+}
+
+/*
+ * camera [OUTPUT] [to X Y]: where each canvas camera stands, or fly the
+ * focused (or named) screen's camera so the plane point X, Y comes to the
+ * middle. A plane point u shows at c + (u - cam - c) * zoom, output-local,
+ * where c is `cx, cy`; at zoom 1 it is just u - cam.
+ */
+static void cmd_camera(struct req *r)
+{
+	struct aro_server *s = r->s;
+	char name[64] = "", word[8] = "";
+	double x = 0, y = 0;
+	const char *a = r->args;
+	while (isspace((unsigned char)*a))
+		a++;
+	if (*a && strncasecmp(a, "to", 2) != 0) {
+		int n = 0;
+		if (sscanf(a, "%63s%n", name, &n) != 1)
+			name[0] = '\0';
+		a += n;
+		while (isspace((unsigned char)*a))
+			a++;
+	}
+	struct aro_output *o, *pick = NULL;
+	wl_list_for_each(o, &s->outputs, link)
+		if (name[0] ? !strcmp(o->wlr_output->name, name) : o == aro_focused_output(s))
+			pick = o;
+	if (*a) {
+		if (sscanf(a, "%7s %lf %lf", word, &x, &y) != 3 || strcasecmp(word, "to")) {
+			req_fail(r, "camera [output] [to X Y]");
+			return;
+		}
+		if (!pick || !ws_canvas(s, pick, pick->cur_ws)) {
+			req_fail(r, "that screen shows no canvas");
+			return;
+		}
+		zoom_drop(s);
+		const int ws = pick->cur_ws;
+		canvas_look_at(s, pick, pick->box.x + x - pick->cam.ix[ws],
+		               pick->box.y + y - pick->cam.iy[ws]);
+	} else if (name[0] && !pick) {
+		req_fail(r, "no such output");
+		return;
+	}
+
+	bool first = true;
+	if (r->json)
+		sb_puts(r->body, "[");
+	wl_list_for_each(o, &s->outputs, link) {
+		if (name[0] && o != pick)
+			continue;
+		const int ws = o->cur_ws;
+		int cx, cy;
+		cam_middle(o, &cx, &cy);
+		const int zoom = (int)lround(zoom_level(s, o) * 1000);
+		const bool canvas = ws_canvas(s, o, ws);
+		if (r->json)
+			sb_printf(r->body, "%s{\"output\":", first ? "" : ",");
+		if (r->json) {
+			sb_json_str(r->body, o->wlr_output->name);
+			sb_printf(r->body, ",\"workspace\":%d,\"canvas\":%s,\"x\":%d,\"y\":%d,"
+			          "\"zoom\":%d,\"cx\":%d,\"cy\":%d}", ws + 1, canvas ? "true" : "false",
+			          o->cam.ix[ws], o->cam.iy[ws], zoom, cx, cy);
+		} else {
+			sb_printf(r->body, "%s ws %d %s x %d y %d zoom %d.%03d middle %d,%d\n",
+			          o->wlr_output->name, ws + 1, canvas ? "canvas" : "-",
+			          o->cam.ix[ws], o->cam.iy[ws], zoom / 1000, zoom % 1000, cx, cy);
+		}
+		first = false;
+	}
+	if (r->json)
+		sb_puts(r->body, "]\n");
+}
+
 /* the reply is only `ok`; the connection then carries events */
 static void cmd_subscribe(struct req *r)
 {
@@ -661,6 +759,7 @@ static const struct {
 	{ "wallpaper",  cmd_wallpaper,  true },
 	{ "log",        cmd_log,        false },
 	{ "subscribe",  cmd_subscribe,  false },
+	{ "camera",     cmd_camera,     true },
 	{ "version",    cmd_version,    false },
 };
 
@@ -743,11 +842,17 @@ struct snap_view {
 	uint32_t id;
 	char *app_id, *title, *output;
 	int ws;
+	int x, y, w, h;                 /* on its plane: where the camera can't move it */
+	bool plane;                     /* on a canvas plane, so x, y are plane coordinates */
 };
 
 struct snap_output {
 	char *name;
 	int ws, layout;
+	bool canvas;                    /* the current workspace is a canvas */
+	int cam_x, cam_y;               /* its camera: the whole pixels the plane has moved */
+	int zoom;                       /* per mille; 1000 at 1 */
+	int cx, cy;                     /* what a zoom shrinks toward, output-local */
 };
 
 struct snap {
@@ -1021,12 +1126,22 @@ static void snap_take(struct aro_server *s, struct snap *sn)
 		sv->title = dup_or_empty(view_title(v));
 		sv->output = dup_or_empty(v->output ? v->output->wlr_output->name : NULL);
 		sv->ws = v->workspace;
+		const ly_box b = plane_box(v, &sv->plane);
+		sv->x = b.x;
+		sv->y = b.y;
+		sv->w = b.w;
+		sv->h = b.h;
 	}
 	wl_list_for_each(o, &s->outputs, link) {
 		struct snap_output *so = &sn->outputs[sn->noutputs++];
 		so->name = dup_or_empty(o->wlr_output->name);
 		so->ws = o->cur_ws;
 		so->layout = aro_ws_layout(o, o->cur_ws);
+		so->canvas = ws_canvas(s, o, o->cur_ws);
+		so->cam_x = o->cam.ix[o->cur_ws];
+		so->cam_y = o->cam.iy[o->cur_ws];
+		so->zoom = (int)lround(zoom_level(s, o) * 1000);
+		cam_middle(o, &so->cx, &so->cy);
 	}
 	sn->focus = s->focused && s->focused->mapped ? s->focused->id : 0;
 	struct aro_output *fo = aro_focused_output(s);
@@ -1175,6 +1290,17 @@ static void report(void *data)
 		} else if (strcmp(n->title, w->title) || strcmp(n->app_id, w->app_id)) {
 			ev_view(ipc, "title", n);
 		}
+		if (!w || n->x != w->x || n->y != w->y || n->w != w->w || n->h != w->h ||
+		    n->plane != w->plane) {
+			ev_begin(&e, "geometry");
+			ev_int(&e, "id", n->id);
+			ev_int(&e, "x", n->x);
+			ev_int(&e, "y", n->y);
+			ev_int(&e, "width", n->w);
+			ev_int(&e, "height", n->h);
+			ev_int(&e, "plane", n->plane);
+			ev_send(ipc, &e);
+		}
 		if (!w || strcmp(n->output, w->output) || n->ws != w->ws) {
 			ev_begin(&e, "moved");
 			ev_int(&e, "id", n->id);
@@ -1203,6 +1329,20 @@ static void report(void *data)
 			ev_str(&e, "output", n->name);
 			ev_int(&e, "workspace", n->ws + 1);
 			ev_str(&e, "layout", config_layout_name(n->layout));
+			ev_send(ipc, &e);
+		}
+		/* the canvas camera: moved, zoomed, or a workspace with another camera */
+		if (!w || n->ws != w->ws || n->canvas != w->canvas || n->cam_x != w->cam_x ||
+		    n->cam_y != w->cam_y || n->zoom != w->zoom || n->cx != w->cx || n->cy != w->cy) {
+			ev_begin(&e, "camera");
+			ev_str(&e, "output", n->name);
+			ev_int(&e, "workspace", n->ws + 1);
+			ev_int(&e, "canvas", n->canvas);
+			ev_int(&e, "x", n->cam_x);
+			ev_int(&e, "y", n->cam_y);
+			ev_int(&e, "zoom", n->zoom);
+			ev_int(&e, "cx", n->cx);
+			ev_int(&e, "cy", n->cy);
 			ev_send(ipc, &e);
 		}
 	}

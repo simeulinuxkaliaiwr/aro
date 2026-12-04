@@ -1500,6 +1500,7 @@ void grab_motion(struct aro_server *s)
 	else
 		grab_motion_resize(s);
 
+	ipc_notify(s);          /* "geometry" for the window carried or stretched */
 	struct aro_output *o;
 	wl_list_for_each(o, &s->outputs, link)
 		wlr_output_schedule_frame(o->wlr_output);

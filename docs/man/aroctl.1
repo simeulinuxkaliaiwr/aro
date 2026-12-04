@@ -39,6 +39,24 @@ The focused window; fails if there is none.
 .B reload
 Read the config again and print any problems.
 .TP
+.BR camera " [\fIoutput\fP] [" to " \fIx y\fP]"
+Where the camera of each screen showing a canvas stands: its workspace,
+the whole pixels its plane has moved
+.RI ( x " and " y ),
+the zoom in thousandths and the middle a zoom shrinks toward
+.RI ( cx " and " cy ,
+output-local). A plane point
+.I u
+shows at
+.IR c " + (" u " \- " cam " \- " c ") \(mu " zoom
+on the output; at zoom 1 that is
+.IR u " \- " cam .
+With
+.BR to ,
+the focused screen's camera (or the named one's) flies so the plane point
+.I x y
+comes to the middle, back at zoom 1.
+.TP
 .B subscribe
 Print a line for each change until aro exits, for bar modules and scripts:
 .RS
@@ -61,6 +79,21 @@ A monitor shows another workspace, or its layout changed.
 .BR "monitor add" | remove | focus " \fIname\fP"
 A monitor came or went, or has the focus now (the pointer moved onto it,
 or a window there was focused).
+.TP
+.BI "geometry " "id x y width height plane"
+A window has a new box.
+.I plane
+is 1 when it floats on a canvas: then
+.I x y
+are plane coordinates, which panning never changes (see
+.BR camera );
+otherwise they are the screen's.
+.TP
+.BI "camera " "output workspace canvas x y zoom cx cy"
+A canvas camera moved or zoomed, or the screen shows another workspace;
+the fields are those of the
+.B camera
+command. While the camera glides this comes once a frame.
 .TP
 .BR "drag start" | mods | end " \fIfiles x y mods\fP"
 A drag-and-drop began, the keys held during it changed, or it ended.

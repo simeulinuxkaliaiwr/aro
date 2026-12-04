@@ -11,6 +11,7 @@
 #include "scene.h"
 
 #include "zoom.h"
+#include "ipc.h"
 #include "aro.h"
 #include "core.h"
 #include "theme.h"
@@ -351,6 +352,7 @@ static void set_z(struct aro_server *s, double z)
 	canvas_pan(s, o, (zm->ax - cx) * k, (zm->ay - cy) * k);
 	grid_alpha(o, z);
 	pill_show(s, o, z);
+	ipc_notify(s);
 	wlr_output_schedule_frame(o->wlr_output);
 }
 

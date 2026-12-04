@@ -13,6 +13,7 @@
 #include "aro.h"
 #include "core.h"
 #include "group.h"
+#include "ipc.h"
 #include "text.h"
 
 #include <math.h>
@@ -203,6 +204,7 @@ void canvas_pan(struct aro_server *s, struct aro_output *o, double dx, double dy
 	o->cam.iy[ws] = iy;
 	if (mx == 0 && my == 0)
 		return;
+	ipc_notify(s);          /* subscribers hear "camera" once aro is idle */
 
 	/* a window being dragged stays under the pointer: the plane moves under it */
 	struct aro_view *held = s->cursor_mode == ARO_CURSOR_MOVE ? s->grabbed : NULL;
