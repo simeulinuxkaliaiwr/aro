@@ -1667,6 +1667,8 @@ void view_unmap(struct wl_listener *l, void *data)
 
 	if (!v->mapped)
 		return;
+	/* read before it leaves the plane: a canvas may leave the focus empty when it closes */
+	bool keep_empty = view_on_plane(v) && !s->cfg.canvas_close_focus;
 
 	/* before anything moves: it starts where the frame is drawn */
 	if (view_visible(v) && !v->output->slide.active && !aro_locked(s) &&
@@ -1702,7 +1704,13 @@ void view_unmap(struct wl_listener *l, void *data)
 		ui_frame_fullscreen(v, false);
 	}
 
-	if (s->focused == v) {
+	if (s->focused == v && keep_empty) {
+		/* canvas_close_focus = false: nothing takes the focus, the camera stays put */
+		s->focused = NULL;
+		if (!s->focused_layer && !aro_locked(s))
+			wlr_seat_keyboard_notify_clear_focus(s->seat);
+		aro_focus(s, NULL);
+	} else if (s->focused == v) {
 		s->focused = NULL;
 		if (!next) {
 			struct aro_output *fo = aro_focused_output(s);

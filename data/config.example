@@ -202,6 +202,7 @@ drop_fill = 0xe6a54b1f      # drag-and-drop preview background
 drop_line = 0xe6a54bcc
 canvas_grid = 0xffffff24    # layout = canvas: the dots that move with the plane (alpha 00: none)
 zoom_popup = true           # layout = canvas: the zoom level in a pill while it changes
+canvas_close_focus = true   # layout = canvas: closing the focused window focuses the one used last, and flies there
 
 # built-in toast notifications (not a real notification daemon)
 notify_color = 0x12161deb

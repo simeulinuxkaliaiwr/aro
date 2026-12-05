@@ -792,6 +792,19 @@ if wait_for "$T/canvas.out" "2 windows open"; then
 	nf=$(focus_id)
 	[ "$nf" = "$A" ] || [ "$nf" = "$B" ] && ok "canvas: closing a window focuses the one used before" \
 		|| bad "canvas: closing a window focuses the one used before (focus '$nf')"
+	# canvas_close_focus = false: nothing takes the focus, and the camera stays put
+	config "layout = canvas" "focus_follows_mouse = false" "switcher_debounce_ms = 0" "canvas_close_focus = false"
+	ctl reload > /dev/null; sleep 0.3
+	client window 1 2 > /dev/null 2>&1 &
+	CW1=$!
+	sleep 0.8
+	cam0=$(ctl camera | cut -d' ' -f1-4)
+	wait "$CW1" 2> /dev/null; sleep 0.6
+	nf=$(focus_id); cam1=$(ctl camera | cut -d' ' -f1-4)
+	[ -z "$nf" ] && [ "$cam1" = "$cam0" ] && ok "canvas_close_focus = false: a close leaves no focus and the camera still" \
+		|| bad "canvas_close_focus = false: a close leaves no focus and the camera still (focus '$nf', '$cam0' -> '$cam1')"
+	config "layout = canvas" "focus_follows_mouse = false" "switcher_debounce_ms = 0"
+	ctl reload > /dev/null; sleep 0.3
 	alive
 fi
 pkill -P "$CC" 2> /dev/null; kill "$CC" 2> /dev/null; wait "$CC" 2> /dev/null   # the client under the subshell too

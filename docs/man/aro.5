@@ -55,6 +55,15 @@ focused from the keyboard, keeps the focus until the pointer enters
 another one.
 Default: false.
 .TP
+.BI "canvas_close_focus = " bool
+On a
+.B canvas
+workspace, closing the focused window focuses the one used last (one in
+view if there is one) and flies the camera to it.
+With false, nothing is focused after a close and the camera stays where it is;
+click a window or move the focus to pick the next one.
+Default: true.
+.TP
 .BI "zoom_popup = " bool
 On a
 .B canvas

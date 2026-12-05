@@ -508,6 +508,7 @@ void config_defaults(struct aro_config *c)
 	c->workspaces = TH_WORKSPACES;
 	c->focus_follows_mouse = TH_FOCUS_FOLLOWS_MOUSE;
 	c->zoom_popup = true;
+	c->canvas_close_focus = true;
 	c->confirm_quit = TH_CONFIRM_QUIT;
 	c->fullscreen_confine = TH_FULLSCREEN_CONFINE;
 	c->tp_tap = true;
@@ -1606,6 +1607,8 @@ bool config_load(struct aro_config *c, const char *path)
 			ok = parse_bool(value, &c->focus_follows_mouse);
 		} else if (!strcasecmp(key, "zoom_popup")) {
 			ok = parse_bool(value, &c->zoom_popup);
+		} else if (!strcasecmp(key, "canvas_close_focus")) {
+			ok = parse_bool(value, &c->canvas_close_focus);
 		} else if (!strcasecmp(key, "sweep_new")) {
 			bool b;
 			if (!strcasecmp(value, "canvas"))
