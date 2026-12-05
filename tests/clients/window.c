@@ -1,4 +1,4 @@
-/* window: opens N windows (prints the first one's first buffer size), keeps them for HOLD seconds, closes them; "modal" makes the first a modal dialog, "tear" a fullscreen game, "icon" gives it a red icon, "iconname NAME" a theme icon, "sub" draws it grey with a red subsurface, "clear" fully see-through, "patient" waits up to 10 s to be told its size (sweep_new holds it until a box is drawn) */
+/* window: opens N windows (prints the first one's first buffer size), keeps them for HOLD seconds, closes them; "modal" makes the first a modal dialog, "tear" a fullscreen game, "icon" gives it a red icon, "iconname NAME" a theme icon, "sub" draws it grey with a red subsurface, "clear" fully see-through, "patient" waits up to 10 s to be told its size (sweep_new holds it until a box is drawn), "fixed W H" makes it W x H and not resizable, like an SDL window */
 #define _DEFAULT_SOURCE /* usleep */
 
 #include "common.h"
@@ -31,6 +31,7 @@ static struct xdg_toplevel_icon_manager_v1 *icons;
 static struct wl_subcompositor *subs;
 static int sub;
 static int clear;              /* fully see-through: what is behind shows */
+static int fixed_w, fixed_h;
 static struct wl_surface *sub_surf;
 
 static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t v)
@@ -55,6 +56,10 @@ static void xs_configure(void *data, struct xdg_surface *xs, uint32_t serial)
 	struct win *w = data;
 	xdg_surface_ack_configure(xs, serial);
 	int bw = w->w > 0 ? w->w : 400, bh = w->h > 0 ? w->h : 300;
+	if (fixed_w) {
+		bw = fixed_w;  /* whatever it was told */
+		bh = fixed_h;
+	}
 	/* like Firefox: a plain main surface, the content in a subsurface */
 	if (sub && w == &wins[0]) {
 		if (!sub_surf) {
@@ -109,6 +114,10 @@ int main(int argc, char **argv)
 	sub = argc > 3 && !strcmp(argv[3], "sub");
 	clear = argc > 3 && !strcmp(argv[3], "clear");
 	const int patient = argc > 3 && !strcmp(argv[3], "patient");
+	if (argc > 5 && !strcmp(argv[3], "fixed")) {
+		fixed_w = atoi(argv[4]);
+		fixed_h = atoi(argv[5]);
+	}
 	if (n < 1 || n > MAX_WINDOWS)
 		fail("usage: window N HOLD [modal], N from 1 to %d", MAX_WINDOWS);
 	connect_globals(&g);
@@ -131,6 +140,10 @@ int main(int argc, char **argv)
 		w->top = xdg_surface_get_toplevel(w->xs);
 		xdg_toplevel_add_listener(w->top, &top_listener, w);
 		xdg_toplevel_set_app_id(w->top, "aro-test");
+		if (fixed_w) {
+			xdg_toplevel_set_min_size(w->top, fixed_w, fixed_h);
+			xdg_toplevel_set_max_size(w->top, fixed_w, fixed_h);
+		}
 		if (modal && i == 0)
 			xdg_dialog_v1_set_modal(xdg_wm_dialog_v1_get_xdg_dialog(dialogs, w->top));
 		if (icon && i == 0) {

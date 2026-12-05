@@ -692,8 +692,10 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 		/* the icon goes where the title goes */
 		const int isz = icon_size(th);
 		const bool icon_in = !rev || box_holds(vis, (ly_box){ bw + th->text_pad, bw + (hh - isz) / 2, isz, isz });
+		/* nor past the edge of a narrow window */
+		const bool room = 2 * (bw + th->text_pad) + isz <= aro_view_box(v).w;
 		wlr_scene_node_set_enabled(&v->icon->node,
-			isz && hh >= isz && !v->fullscreen && !cut && !v->group && icon_in);
+			isz && hh >= isz && room && !v->fullscreen && !cut && !v->group && icon_in);
 		wlr_scene_node_set_position(&v->icon->node, bw + th->text_pad, bw + (hh - isz) / 2);
 		/* its size follows the header's: a config reload (another rice's header
 		 * height) left icons at the size they were made with, over the title */
@@ -768,6 +770,15 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 		view_configure(v, cb.x, cb.y, cb.w, cb.h);
 }
 
+/* the title for avail pixels (0: not laid out yet): none when not even an
+ * ellipsis fits, rather than one past the edge (a window may be narrower
+ * than float_min_width) */
+static const char *shown_title(struct aro_view *v, int avail)
+{
+	const char *title = view_title(v);
+	return title && (avail <= 0 || avail >= frame_header(v)) ? title : "";
+}
+
 void ui_frame_focus(struct aro_view *v, bool focused)
 {
 	const struct q_theme *th = &v->server->cfg.theme;
@@ -778,8 +789,7 @@ void ui_frame_focus(struct aro_view *v, bool focused)
 		ui_frame_tabs(v);
 
 	/* title color follows focus */
-	const char *title = view_title(v);
-	qtext_set(&v->title, title ? title : "", focused ? th->accent : th->dim,
+	qtext_set(&v->title, shown_title(v, v->title.max_w), focused ? th->accent : th->dim,
 	          v->title.scale, v->title.max_w);
 }
 
@@ -913,7 +923,6 @@ void ui_frame_tabs(struct aro_view *v)
 void ui_frame_title(struct aro_view *v, int frame_w, float scale)
 {
 	const struct q_theme *th = &v->server->cfg.theme;
-	const char *title = view_title(v);
 	int avail = frame_w - title_x(v) - ui_frame_border(v) - th->text_pad;
 	if (avail < 1)
 		avail = 1;
@@ -931,7 +940,7 @@ void ui_frame_title(struct aro_view *v, int frame_w, float scale)
 		return;         /* no header to put a title in */
 
 	bool focused = v->server->focused == v;
-	qtext_set(&v->title, title ? title : "", focused ? th->accent : th->dim,
+	qtext_set(&v->title, shown_title(v, avail), focused ? th->accent : th->dim,
 	          scale, avail);
 	qtext_move(&v->title, title_x(v), ui_frame_border(v) + (hh - v->title.h) / 2);
 }
