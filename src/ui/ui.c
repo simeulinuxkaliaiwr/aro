@@ -695,6 +695,10 @@ void ui_frame_geometry(struct aro_view *v, ly_box b)
 		wlr_scene_node_set_enabled(&v->icon->node,
 			isz && hh >= isz && !v->fullscreen && !cut && !v->group && icon_in);
 		wlr_scene_node_set_position(&v->icon->node, bw + th->text_pad, bw + (hh - isz) / 2);
+		/* its size follows the header's: a config reload (another rice's header
+		 * height) left icons at the size they were made with, over the title */
+		if (isz)
+			wlr_scene_buffer_set_dest_size(v->icon, isz, isz);
 	}
 	const ly_box hwant = { bw, bw, inner_w, hh < inner_h ? hh : inner_h };
 	const ly_box hgot = place_rect(v->header, hwant, vis);
