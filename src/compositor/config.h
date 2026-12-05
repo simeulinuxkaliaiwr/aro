@@ -253,6 +253,7 @@ struct aro_config {
 	bool blur;              /* behind see-through windows; effects builds only */
 	int blur_passes, blur_radius;
 	char *blur_layers;      /* namespace globs, space-separated; owned */
+	char *blur_layers_shaped; /* the same, blurred only under what they draw; owned */
 	char *overview_layers;  /* the same, kept sharp over the overview; owned */
 
 	/* xkb: NULL means the system default, i.e. whatever XKB_DEFAULT_* say */

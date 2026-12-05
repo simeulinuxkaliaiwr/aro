@@ -1550,6 +1550,8 @@ bool config_load(struct aro_config *c, const char *path)
 				c->blur_radius = n;
 		} else if (!strcasecmp(key, "blur_layers")) {
 			ok = set_str(&c->blur_layers, value);
+		} else if (!strcasecmp(key, "blur_layers_shaped")) {
+			ok = set_str(&c->blur_layers_shaped, value);
 		} else if (!strcasecmp(key, "overview_layers")) {
 			ok = set_str(&c->overview_layers, value);
 		} else if (!strcasecmp(key, "touchpad_tap")) {
@@ -1694,6 +1696,7 @@ void config_finish(struct aro_config *c)
 	free(c->xkb_rules);
 	free(c->cursor_theme);
 	free(c->blur_layers);
+	free(c->blur_layers_shaped);
 	free(c->overview_layers);
 	free(c->wallpaper_file);
 	for (int i = 0; i < c->nwallpaper_dirs; i++)

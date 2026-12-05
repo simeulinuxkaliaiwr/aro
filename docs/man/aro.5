@@ -496,6 +496,14 @@ notifications.
 .B aroctl
 does not list namespaces; the log does, as each surface maps.
 .TP
+.BI "blur_layers_shaped = " "namespace ..."
+The same, but blurred only under what the surface draws (its pixels that
+aren't fully transparent), not its whole rectangle: for shells that draw
+rounded panels, sheets and docks inside larger transparent surfaces. A
+namespace named here is blurred even if
+.B blur_layers
+doesn't name it.
+.TP
 .BI "overview_layers = " "namespace ..."
 Layer surfaces the overview keeps sharp, by namespace, as globs: drawn over
 its blur and tint and under the workspaces, as a snowfall or a clock on the

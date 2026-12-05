@@ -180,6 +180,9 @@ blur_passes = 2                 # 1 to 10: more is smoother and slower
 blur_radius = 5                 # 1 to 100
 # layer surfaces to blur behind, by namespace (globs): bars, launchers, ...
 # blur_layers = waybar rofi fuzzel
+# the same, blurred only under what they draw, not their whole rectangle
+# (rounded panels inside a bigger transparent surface)
+# blur_layers_shaped = shizuku-*
 # glass headers, like Windows 7's Aero: a glossy highlight (0 to 1, 0 is flat),
 # and headers that let what is behind show through, blurred with blur on
 # (0.05 to 1; below 1 needs a SceneFX build); the overview's windows wear them too
