@@ -682,6 +682,10 @@ void view_set_visible(struct aro_view *v, bool visible)
 	else if (show || !v->mapped)
 		ui_snap_forget(v);
 	wlr_scene_node_set_enabled(&v->frame_tree->node, show);
+#ifdef ARO_XWAYLAND
+	if (v->xsurface)
+		unmanaged_sync(v->server);      /* its shadow strips and the like go with it */
+#endif
 }
 
 /* show a workspace on the focused output */

@@ -140,6 +140,7 @@ void toplevel_icons_init(struct aro_server *s);
 #ifdef ARO_XWAYLAND
 void new_xwayland_surface(struct wl_listener *l, void *data);
 void xwayland_ready(struct wl_listener *l, void *data);
+void unmanaged_sync(struct aro_server *s);
 #endif
 
 #endif /* ARO_CORE_H */

@@ -200,6 +200,36 @@ static void unmanaged_keyboard(struct aro_server *s, struct wlr_surface *surface
 	keyboard_focus_changed(s);
 }
 
+/*
+ * An override-redirect window that belongs to a managed one (its X parent,
+ * WM_TRANSIENT_FOR) shows only while that one does. Wine apps draw their frame
+ * shadow as such windows (Wallpaper Engine: four 10 px strips round its UI), and
+ * with their window on a hidden workspace they stayed on screen over everything.
+ * One with no managed owner (menus of the whole screen, wine games) always shows.
+ */
+void unmanaged_sync(struct aro_server *s)
+{
+	struct aro_unmanaged *u;
+	wl_list_for_each(u, &s->unmanaged, link) {
+		if (!u->tree)
+			continue;
+		bool show = true;
+		int depth = 0;
+		for (struct wlr_xwayland_surface *p = u->xsurface->parent;
+		     p && depth < 16; p = p->parent, depth++) {
+			struct aro_view *v, *owner = NULL;
+			wl_list_for_each(v, &s->views, link)
+				if (v->xsurface == p) { owner = v; break; }
+			if (owner) {
+				show = owner->frame_tree->node.enabled;
+				break;
+			}
+		}
+		if (u->tree->node.enabled != show)
+			wlr_scene_node_set_enabled(&u->tree->node, show);
+	}
+}
+
 static void unmanaged_map(struct wl_listener *l, void *data)
 {
 	struct aro_unmanaged *u = wl_container_of(l, u, map);
@@ -211,6 +241,7 @@ static void unmanaged_map(struct wl_listener *l, void *data)
 	if (u->tree)
 		wlr_scene_node_set_position(&u->tree->node,
 		                            u->xsurface->x, u->xsurface->y);
+	unmanaged_sync(s);
 
 	/* wine's fullscreen games are often override-redirect */
 	if (wlr_xwayland_surface_override_redirect_wants_focus(u->xsurface) &&
