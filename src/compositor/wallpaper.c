@@ -24,7 +24,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __FreeBSD__
+#include <sys/procdesc.h>
+#include <sys/sysctl.h>
+#else
 #include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -40,6 +45,12 @@ struct wp_child {
 };
 
 /* glibc gained wrappers late (2.36); the syscalls are older and enough */
+#ifdef __FreeBSD__
+static int pidfd_kill(int pidfd, int sig)
+{
+	return pdkill(pidfd, sig);
+}
+#else
 static int pidfd_open_(pid_t pid)
 {
 	return (int)syscall(SYS_pidfd_open, pid, 0);
@@ -49,6 +60,7 @@ static int pidfd_kill(int pidfd, int sig)
 {
 	return (int)syscall(SYS_pidfd_send_signal, pidfd, sig, NULL, 0);
 }
+#endif
 
 static void report(struct aro_wallpaper *w, const char *fmt, ...)
 {
@@ -112,7 +124,13 @@ static int child_exited(int fd, uint32_t mask, void *data)
 char *wallpaper_find_aropaper(void)
 {
 	char self[PATH_MAX];
+#ifdef __FreeBSD__
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+	size_t len = sizeof self - 1;
+	ssize_t n = sysctl(mib, 4, self, &len, NULL, 0) == 0 ? (ssize_t)len : -1;
+#else
 	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+#endif
 	if (n > 0) {
 		self[n] = '\0';
 		char *slash = strrchr(self, '/');
@@ -195,7 +213,12 @@ static void start(struct aro_wallpaper *w)
 	c->w = w;
 	c->pidfd = -1;
 
+#ifdef __FreeBSD__
+	int pidfd = -1;
+	pid_t pid = pdfork(&pidfd, PD_DAEMON | PD_CLOEXEC);
+#else
 	pid_t pid = fork();
+#endif
 	if (pid < 0) {
 		report(w, "wallpaper: fork failed: %s", strerror(errno));
 		free(c);
@@ -223,7 +246,11 @@ static void start(struct aro_wallpaper *w)
 	free(bin);
 
 	c->pid = pid;
+#ifdef __FreeBSD__
+	c->pidfd = pidfd;
+#else
 	c->pidfd = pidfd_open_(pid);
+#endif
 	if (c->pidfd < 0) {
 		/* nothing to watch it with: better no wallpaper than an orphan */
 		report(w, "wallpaper: cannot watch aropaper (pidfd_open: %s)",
@@ -233,7 +260,7 @@ static void start(struct aro_wallpaper *w)
 		free(c);
 		return;
 	}
-	c->source = wl_event_loop_add_fd(w->loop, c->pidfd, WL_EVENT_READABLE,
+	c->source = wl_event_loop_add_fd(w->loop, c->pidfd, WL_EVENT_READABLE | WL_EVENT_HANGUP,
 	                                 child_exited, c);
 	if (!c->source) {
 		pidfd_kill(c->pidfd, SIGKILL);

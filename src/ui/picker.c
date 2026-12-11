@@ -23,7 +23,11 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#ifdef __FreeBSD__
+#include <sys/procdesc.h>
+#else
 #include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -411,10 +415,12 @@ static int find_current(struct aro_server *s)
 
 /* ── the thumbnailer ───────────────────────────────────────────────────── */
 
+#ifndef __FreeBSD__
 static int pidfd_open_(pid_t pid)
 {
 	return (int)syscall(SYS_pidfd_open, pid, 0);
 }
+#endif
 
 static void thumbs_start(struct aro_server *s);
 static void view_filter(struct aro_server *s);
@@ -580,7 +586,12 @@ static void thumbs_start(struct aro_server *s)
 		goto undo;
 	}
 
+#ifdef __FreeBSD__
+	int pidfd = -1;
+	pid_t pid = pdfork(&pidfd, PD_DAEMON | PD_CLOEXEC);
+#else
 	pid_t pid = fork();
+#endif
 	if (pid < 0)
 		goto undo;
 	if (pid == 0) {
@@ -600,13 +611,17 @@ static void thumbs_start(struct aro_server *s)
 
 	t->pid = pid;
 	t->run = run;
+#ifdef __FreeBSD__
+	t->pidfd = pidfd;
+#else
 	t->pidfd = pidfd_open_(pid);
+#endif
 	t->out = out[0];
 	fcntl(t->out, F_SETFL, fcntl(t->out, F_GETFL) | O_NONBLOCK);
 	t->out_src = wl_event_loop_add_fd(s->loop, t->out, WL_EVENT_READABLE,
 	                                  thumbs_readable, s);
 	t->exit_src = t->pidfd >= 0
-		? wl_event_loop_add_fd(s->loop, t->pidfd, WL_EVENT_READABLE, thumbs_exited, s)
+		? wl_event_loop_add_fd(s->loop, t->pidfd, WL_EVENT_READABLE | WL_EVENT_HANGUP, thumbs_exited, s)
 		: NULL;
 	if (!t->exit_src) {
 		/* nothing to reap it with: better no thumbnails than a zombie */
