@@ -226,6 +226,7 @@ bool config_parse_action(const char *name, const char *arg,
 	if (!strcasecmp(name, "scratchpad")) { *action = Q_SCRATCH;    return true; }
 	if (!strcasecmp(name, "ungroup"))    { *action = Q_UNGROUP;    return true; }
 	if (!strcasecmp(name, "wallpapers")) { *action = Q_WALLPAPERS; return true; }
+	if (!strcasecmp(name, "kb_layout"))  { *num = (arg && (!strcasecmp(arg, "prev") || !strcasecmp(arg, "previous"))) ? -1 : 1; *action = Q_KB_LAYOUT; return true; }
 	if (!strcasecmp(name, "group")) {
 		if (!arg || !parse_edge(arg, num))
 			return false;

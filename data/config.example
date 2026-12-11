@@ -349,6 +349,7 @@ resize_step = 0.04          # resize amount per keypress
 #          workspace|sendto 1..32
 #          split right|down
 #          switch next|prev
+#          kb_layout [next|prev]
 bind = mod+Return, spawn, foot
 bind = mod+shift+Return, sweep, foot
 bind = mod+d, spawn, fuzzel

@@ -152,9 +152,16 @@ static void keyboard_key(struct wl_listener *l, void *data)
 		for (int i = 0; i < nraw && !handled; i++)
 			handled = sweep_key(s, raw[i]);
 
-	if (!handled && ev->state == WL_KEYBOARD_KEY_STATE_PRESSED)
+	if (!handled && ev->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		for (int i = 0; i < nraw; i++)
 			handled |= handle_bind(s, mods, raw[i]);
+		if (!handled && layout != 0) {
+			const xkb_keysym_t *lat;
+			int nlat = xkb_keymap_key_get_syms_by_level(keymap, keycode, 0, 0, &lat);
+			for (int i = 0; i < nlat; i++)
+				handled |= handle_bind(s, mods, lat[i]);
+		}
+	}
 
 	/* typing into a window makes it the most recent one at once */
 	if (!handled && ev->state == WL_KEYBOARD_KEY_STATE_PRESSED)

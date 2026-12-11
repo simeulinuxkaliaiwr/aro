@@ -77,6 +77,7 @@ enum q_action {
 	Q_PAN,          /* layout = canvas, num: ly_edge, -1 home, -2 the focused window to the middle,
 	                 * -3 (a mouse bind) drag the plane from anywhere, over windows too */
 	Q_ZOOM,         /* layout = canvas, num: +1 in, -1 out, 0 back to 1, 2 all in view or back */
+	Q_KB_LAYOUT,
 };
 
 /* a mouse bind with `desktop+`: only a click on the empty desktop (the wallpaper counts) */

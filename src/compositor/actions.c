@@ -11,6 +11,7 @@
 
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_keyboard.h>
+#include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
@@ -380,6 +381,21 @@ void run_action(struct aro_server *s, const struct q_bind *b)
 		if (s->cursor_mode == ARO_CURSOR_PASSTHROUGH)
 			picker_toggle(s);
 		return;
+	case Q_KB_LAYOUT: {
+		struct aro_keyboard *kb;
+		wl_list_for_each(kb, &s->keyboards, link) {
+			struct wlr_keyboard *wkb = kb->wlr_keyboard;
+			if (!wkb || !wkb->keymap)
+				continue;
+			xkb_layout_index_t n = xkb_keymap_num_layouts(wkb->keymap);
+			if (n <= 1)
+				continue;
+			xkb_layout_index_t cur = wkb->modifiers.group % n;
+			xkb_layout_index_t next = b->num < 0 ? (cur + n - 1) % n : (cur + 1) % n;
+			wlr_keyboard_notify_modifiers(wkb, wkb->modifiers.depressed, wkb->modifiers.latched, wkb->modifiers.locked, next);
+		}
+		return;
+	}
 	case Q_STICKY:
 		if (f && !f->fullscreen) {
 			if (!f->sticky)
